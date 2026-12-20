@@ -35,6 +35,16 @@ struct StudioLine: Identifiable, Equatable, Codable {
         return ids
     }
 
+    // Display order is independent of what gets translated, hidden or scored.
+    static func defaultOriginalFirst(source: String, target: String) -> Bool {
+        source == "ja" && target == "en"
+    }
+
+    func playLanguages(originalFirst: Bool?) -> [String] {
+        let sourceOnTop = originalFirst ?? Self.defaultOriginalFirst(source: source, target: target)
+        return sourceOnTop ? Array(languages.reversed()) : languages
+    }
+
     func text(for id: String) -> String {
         if id == source { return original }
         if id == target { return translation }
@@ -735,7 +745,12 @@ struct StudioLine: Identifiable, Equatable, Codable {
         playing = true
         errorMessage = ""
         soundTask = Task {
-            guard !Task.isCancelled, current?.id == line.id else { return }
+            guard !Task.isCancelled, current?.id == line.id else {
+                // This request already left futureVoice, but cancellation can
+                // happen before the handler around prepared.value is installed.
+                prepared?.cancel()
+                return
+            }
             let finished: () -> Void = { [weak self] in
                 self?.playing = false
                 self?.speakingLanguage = nil

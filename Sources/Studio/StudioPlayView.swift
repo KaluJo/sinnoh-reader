@@ -7,6 +7,7 @@ struct StudioPlayView: View {
     @AppStorage("studio.play.pinned") private var pinned = true
     @AppStorage("studio.play.colors") private var colors = true
     @AppStorage("studio.play.english") private var showEnglish = true
+    @AppStorage("studio.play.originalFirst") private var originalFirst: Bool?
     @State private var focus: Int?
     @State private var focusText = ""
     @State private var focusLanguage = ""
@@ -37,7 +38,7 @@ struct StudioPlayView: View {
                             Label(line.speaker, systemImage: "person.crop.circle")
                                 .font(.callout.weight(.semibold)).foregroundStyle(accent)
                         }
-                        ForEach(line.languages, id: \.self) { id in
+                        ForEach(line.playLanguages(originalFirst: originalFirst), id: \.self) { id in
                             if id != "en" || line.languages.count < 3 || showEnglish {
                                 row(line, id)
                             }
@@ -110,7 +111,8 @@ struct StudioPlayView: View {
     }
 
     private func row(_ line: StudioLine, _ id: String) -> some View {
-        let primary = id == line.target
+        let practice = id == line.target
+        let primary = id == line.playLanguages(originalFirst: originalFirst).first
         let name = StudioLanguage.named(id).name
         let hidden = concealed(line, id)
         let speaking = session.speakingLanguage == id
@@ -119,9 +121,9 @@ struct StudioPlayView: View {
             HStack(spacing: 12) {
                 Text(name).font(.headline).foregroundStyle(primary || speaking ? accent : ink)
                 Spacer()
-                if primary || (id == line.source && !line.translation.isEmpty) {
+                if practice || (id == line.source && !line.translation.isEmpty) {
                     Button {
-                        if primary { session.practiceHidden.toggle() } else { session.hidden.toggle() }
+                        if practice { session.practiceHidden.toggle() } else { session.hidden.toggle() }
                     } label: {
                         Image(systemName: hidden ? "eye" : "eye.slash")
                     }.help("Hide or show \(name)").accessibilityLabel("Hide or show \(name)")
@@ -134,7 +136,7 @@ struct StudioPlayView: View {
             Group {
                 if hidden {
                     Button("Reveal \(name)") {
-                        if primary { session.practiceHidden = false } else { session.hidden = false }
+                        if practice { session.practiceHidden = false } else { session.hidden = false }
                     }
                 } else {
                     let parts = colors ? line.segments(id) : []
@@ -195,7 +197,7 @@ struct StudioPlayView: View {
                 Button { clearFocus() } label: { Image(systemName: "xmark") }
                     .help("Clear selection").accessibilityLabel("Clear selection")
             }
-            ForEach(line.languages, id: \.self) { id in
+            ForEach(line.playLanguages(originalFirst: originalFirst), id: \.self) { id in
                 let matching = line.segments(id).filter { $0.group == selected }
                 if !concealed(line, id), !(id == "en" && line.languages.count == 3 && !showEnglish) {
                     ForEach(matching.indices, id: \.self) { index in
@@ -302,6 +304,14 @@ struct StudioPlayView: View {
                 Button("Settings…") { session.openSettings() }.keyboardShortcut(",", modifiers: .command)
                 Spacer()
                 Menu {
+                    Toggle("Original line first", isOn: Binding(
+                        get: {
+                            originalFirst ?? StudioLine.defaultOriginalFirst(
+                                source: session.current?.source ?? session.preferences.source,
+                                target: session.current?.target ?? session.preferences.target)
+                        },
+                        set: { originalFirst = $0 }
+                    ))
                     Toggle("Phrase colors", isOn: $colors)
                     Toggle("English meaning", isOn: $showEnglish)
                     Divider()

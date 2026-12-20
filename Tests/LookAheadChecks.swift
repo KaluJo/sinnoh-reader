@@ -140,7 +140,7 @@ struct LookAheadChecks {
         }
     }
 
-    private static func trial(script: Bool = true, plan: [String: Stub.Action] = [:],
+    private static func trial(script: Bool = true, scene: [String] = [first, second], plan: [String: Stub.Action] = [:],
                               configure: (inout StudioPreferences) -> Void = { _ in },
                               check: (StudioSession, Feed) async throws -> Void) async throws {
         Stub.configure(plan)
@@ -171,7 +171,7 @@ struct LookAheadChecks {
         session.chooseFeed(feed.url)
         if script {
             let file = root.appendingPathComponent("scenes.json")
-            let doc: Object = ["version": 1, "game": game, "scenes": [[first, second]]]
+            let doc: Object = ["version": 1, "game": game, "scenes": [scene]]
             try JSONSerialization.data(withJSONObject: doc).write(to: file, options: .atomic)
             session.chooseGame(file)
         }
@@ -354,6 +354,20 @@ struct LookAheadChecks {
             precondition(session.requestCount == 4 && Stub.waiting == ["SV " + second])
             session.pause()
             try await until("the voice requests to stop") { Stub.canceled.count == 2 }
+        }
+        // This phrase matches the next line exactly. Adopt its pending voice
+        // and pause in the same turn, before the playback task can start.
+        let longer = first + " " + second
+        try await trial(scene: [longer, first], configure: { $0.autoPlay = true }) { session, feed in
+            try feed.write(longer)
+            let voices: Set<String> = ["SV " + longer, "SV " + first]
+            try await until("a prepared phrase") { Stub.waiting == voices }
+            session.play(language: "sv", phrase: "SV " + first)
+            session.pause()
+            try await until("the adopted voice to stop before playback") {
+                Stub.waiting.isEmpty && Set(Stub.canceled) == voices
+            }
+            precondition(session.requestCount == 4)
         }
     }
 

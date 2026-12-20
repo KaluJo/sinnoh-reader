@@ -2,6 +2,8 @@
 
 For one bubble in any game, select its text on screen. To follow an entire conversation, use a game or helper that writes the current line to a small file on your Mac. The ferry scene lets you try this without a game.
 
+For Platinum, Black and White, [find the official game pages by language](editions.md). The guide also shows how to put Japanese above English in Play view.
+
 ## Read a bubble from an unmodified emulator
 
 1. Add your OpenAI or Google Gemini key under **Settings → API keys**. Leave the game’s dialogue box visible beside Studio.

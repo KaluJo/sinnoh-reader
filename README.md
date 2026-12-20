@@ -16,7 +16,7 @@ A fox just ran off with your sandwich. On line three of **Trail story**, look fo
   <img src="docs/play-ko.png" width="31%" alt="Korean above English. 여우가 and a fox share the same teal background.">
 </p>
 
-Your practice language comes first. When you use two languages other than English, an English meaning appears in the middle if available. Hide it in the three-dot menu. Use the arrows to review earlier lines, then click **Follow game** to catch up. Typing an answer or reviewing a line pauses the reader. Your game keeps running.
+For Japanese dialogue with an English translation, the original line comes first in Play view. Other pairs start with your practice language. Use **Original line first** in the three-dot menu to set your preferred order across all pairs. When you use two languages other than English, an English meaning appears in the middle if available. Hide it in the three-dot menu. Use the arrows to review earlier lines, then click **Follow game** to catch up. Typing an answer or reviewing a line pauses the reader. Your game keeps running.
 
 ## Try the ferry scene
 
@@ -49,6 +49,8 @@ Start with **Trail story**. The fox, the missing sandwich and all six lines are 
 ![The trail story in Sinnoh Studio. A Japanese line about a fox with a sandwich appears above its English meaning, with controls for replay, slower speech and answering from memory.](docs/trail-story.png)
 
 ## Practice from a game
+
+[Check the official Nintendo DS editions](docs/editions.md) for Platinum, Black and White in seven languages. You can also find the links in **Live dialogue → Nintendo DS editions**.
 
 - **Paste a line.** Choose **Your own line** and enter the original and a translation. To have Studio translate for you, choose a service under **Settings → Services**. Add names to skip when scoring, separated by commas.
 - **Read one bubble on screen.** Click **Read screen area…** and drag over the dialogue in an emulator. Review the image before sending it to OpenAI or Google Gemini. Correct the text if needed.

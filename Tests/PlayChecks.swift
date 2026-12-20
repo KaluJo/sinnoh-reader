@@ -21,11 +21,39 @@ struct PlayChecks {
         config.settle = 0
         let session = StudioSession(defaults: defaults, initial: config)
         defer { session.pause() }
+        checkEditionsAndDisplay()
         checkStory(session)
         try await checkNavigation(session, file: folder.appendingPathComponent("Dialogue.json"))
         checkBookmarks(session, defaults: defaults)
         precondition(session.requestCount == 0 && !session.playing && !session.listening)
         print("Passed Play view language order, phrase matching, history, bookmarks and layout changes.")
+    }
+
+    private static func checkEditionsAndDisplay() {
+        let editions = StudioEdition.all
+        precondition(editions.map(\.id) == ["ja", "en", "fr", "de", "it", "ko", "es"])
+        for edition in editions {
+            precondition(StudioLanguage.named(edition.id).id == edition.id)
+            precondition((edition.black == edition.white) == ["ja", "ko"].contains(edition.id))
+            for url in [edition.platinum, edition.black, edition.white] {
+                precondition(url.scheme == "https" && url.query == nil && url.user == nil)
+                precondition(["www.pokemon.co.jp", "pokemonkorea.co.kr", "www.nintendo.com"].contains(url.host ?? ""))
+            }
+        }
+        let line = StudioLine(original: "地図は読める？", translation: "Can you read the map?",
+                              source: "ja", target: "en", speaker: "", names: [])
+        precondition(line.playLanguages(originalFirst: nil) == ["ja", "en"])
+        precondition(line.playLanguages(originalFirst: false) == ["en", "ja"])
+        precondition(line.playLanguages(originalFirst: true) == ["ja", "en"])
+        precondition(line.languages == ["en", "ja"] && line.text(for: "ja") == line.original)
+        var pending = line
+        pending.translation = ""
+        precondition(pending.playLanguages(originalFirst: false) == ["ja"])
+        pending.target = "ko"
+        pending.translation = "지도 볼 줄 알아?"
+        pending.english = line.translation
+        precondition(pending.playLanguages(originalFirst: true) == ["ja", "en", "ko"])
+        precondition(pending.playLanguages(originalFirst: nil) == ["ko", "en", "ja"])
     }
 
     private static func checkStory(_ session: StudioSession) {

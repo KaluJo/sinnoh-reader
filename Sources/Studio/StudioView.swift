@@ -255,6 +255,9 @@ struct StudioView: View {
                 Spacer()
                 if session.gameURL != nil { Button("Forget") { session.chooseGame(nil) } }
             }
+            DisclosureGroup("Nintendo DS editions") {
+                StudioEditionLinks()
+            }.buttonStyle(.automatic)
             if session.preferences.prepareNext == true {
                 Label(session.lookAheadStatus, systemImage: "forward.end").font(.callout)
             }
