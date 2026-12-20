@@ -47,6 +47,24 @@ struct StudioVoice: Codable, Equatable {
     var ids: [String: String] = [:]
 }
 
+enum StudioOrder: String, Codable, CaseIterable, Identifiable {
+    case practice, original, originalFirst, practiceFirst, echoOriginal, echoPractice
+    var id: String { rawValue }
+    func sequence(_ source: String, _ target: String) -> [String] {
+        switch self {
+        case .practice: return [target]
+        case .original: return [source]
+        case .originalFirst: return [source, target]
+        case .practiceFirst: return [target, source]
+        case .echoOriginal: return [source, target, source]
+        case .echoPractice: return [target, source, target]
+        }
+    }
+    func title(_ source: String, _ target: String) -> String {
+        sequence(source, target).map { StudioLanguage.named($0).name }.joined(separator: " → ")
+    }
+}
+
 struct StudioPreferences: Codable, Equatable {
     var source = "en"
     var target = "ja"
@@ -58,6 +76,14 @@ struct StudioPreferences: Codable, Equatable {
     var voices: [String: StudioVoice] = [:]
     var hideMeaning = false
     var autoPlay = false
+    // Optional so preferences saved before live practice still decode.
+    var playbackOrder: StudioOrder?
+    var practiceOriginal: Bool?
+    var liveWords: Bool?
+    var repeatSpeed: Double?
+    var checkpointInterval: Int?
+    var gameVolume: Double?
+    var wordFeedback: Bool { recognition == .elevenlabs && liveWords == true }
     var skipBattles = true
     var phraseMatches: Bool?
     var prepareNext: Bool?
@@ -82,6 +108,8 @@ struct StudioPreferences: Codable, Equatable {
         StudioService.translation.contains(translator) && StudioService.speech.contains(speech) &&
         StudioService.recognition.contains(recognition) && (50...100).contains(threshold) &&
         (0...5).contains(settle) && (1...500).contains(requestLimit) &&
+        (0.5...2).contains(repeatSpeed ?? 1) && (0...1).contains(gameVolume ?? 0.5) &&
+        (0...100).contains(checkpointInterval ?? 0) &&
         voices.values.allSatisfy { (0.5...2).contains($0.speed) && (0...1).contains($0.volume) && (18...54).contains($0.size) }
     }
 }
@@ -123,6 +151,24 @@ enum StudioKeys {
         let status = SecItemCopyMatching(request as CFDictionary, &item)
         if status == errSecItemNotFound {
             if let value = environmentValue(provider) { return value }
+            if provider == .elevenlabs && UserDefaults.standard.bool(forKey: "studio.useReaderVoiceKey") {
+                // This is opt-in on a single Mac. Never duplicate or export the Reader credential.
+                let context = LAContext()
+                context.interactionNotAllowed = true
+                let itemQuery: [String:Any] = [
+                    kSecClass as String: kSecClassGenericPassword,
+                    kSecAttrAccount as String: "api-key",
+                    kSecAttrService as String: "Sinnoh Reader — ElevenLabs",
+                    kSecReturnData as String: true,
+                    kSecUseAuthenticationContext as String: context
+                ]
+                var bytes: CFTypeRef?
+                if SecItemCopyMatching(itemQuery as CFDictionary, &bytes) == errSecSuccess,
+                   let data = bytes as? Data, let voiceKey = String(data: data, encoding: .utf8), !voiceKey.isEmpty {
+                    return voiceKey
+                }
+                throw StudioIssue("Reader’s ElevenLabs key isn’t available. Choose another key in Settings.")
+            }
             throw StudioIssue("Add your \(provider.title) key in Settings → API keys.")
         }
         guard status == errSecSuccess, let data = item as? Data,

@@ -68,6 +68,26 @@ class GameIndex(unittest.TestCase):
         self.assertEqual(index.identify(self.game, None), ("", "White 2", "de"))
         self.assertEqual(index.identify(self.game, "fr")[-1], "fr")
 
+    def test_seven_game_profiles(self):
+        # An unrelated filename makes sure the four-byte game code is enough.
+        for extension, code, title, language in [
+                (".nds", "IRBJ", "Black", "ja"),
+                (".nds", "IPGE", "SoulSilver", "en"),
+                (".nds", "IRAJ", "White", "ja"),
+                (".nds", "CPUJ", "Platinum", "ja"),
+                (".gba", "BPRE", "FireRed", "en"),
+                (".gba", "BPEE", "Emerald", "en"),
+                (".nds", "C2SE", "Explorers of Sky", "en")]:
+            with self.subTest(game=title):
+                self.game = self.home / ("Travel" + extension)
+                offset = 0xac if extension == ".gba" else 0x0c
+                self.game.write_bytes(bytes(offset) + code.encode("ascii"))
+                self.game.with_suffix(".dialogue.txt").write_text("Ready?\nLet's go.")
+                self.assertTrue(self.build())
+                result = self.result()
+                self.assertEqual((result["gameCode"], result["title"], result["language"]),
+                                 (code, title, language))
+
     def test_earlier_cartridge_titles(self):
         script = self.home / "lines.txt"
         script.write_text("First.\nSecond.")

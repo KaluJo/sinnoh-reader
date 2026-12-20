@@ -54,6 +54,78 @@ struct LanguageChecks {
         let long = StudioMatch(target: String(repeating: "猫", count: 4000),
                                heard: "猫" + String(repeating: "鯉", count: 3999))
         precondition(long.percent == 0 && long.pieces.first?.matched == true)
+        checkRetries()
+        checkPracticeLanguages()
         print("Checked \(languages.count) language tracks, \(languages.count * StudioSample.all.count) original lines, Unicode, names and scoring.")
+    }
+
+    private static func checkPracticeLanguages() {
+        let cases = [
+            ("ミナ、もう帰ろう。", "ミナ", "もう", "帰ろう"),
+            ("민수야, 우산을 가지고 가.", "민수", "야 우산을", "가지고가"),
+            ("Lia, dove hai lasciato l’ombrello?", "Lia", "Dove hai", "lasciato l'ombrello"),
+            ("Nico, ¿dónde dejaste las llaves?", "Nico", "Dónde dejaste", "las llaves")
+        ]
+        for (target, name, start, end) in cases {
+            let partial = StudioMatch(target: target, heard: start, ignoring: [name])
+            precondition((1...99).contains(partial.percent))
+            let rest = StudioMatch(target: target, heard: end, ignoring: [name])
+            let combined = rest.accumulating(partial)
+            precondition(combined.percent == 100 && combined.pieces.allSatisfy { $0.matched != false })
+            let onlyName = StudioMatch(target: target, heard: name, ignoring: [name])
+            precondition(onlyName.percent == 0 && !onlyName.nameRanges(in: target).isEmpty)
+            precondition(!combined.accumulating(onlyName).nameRanges(in: target).isEmpty)
+        }
+        let names = StudioMatch(target: "Ann, vamos.", heard: "Ann", ignoring: ["Ann"])
+        precondition(names.nameRanges(in: "Anna, then Ann and ANN.") == [11..<14, 19..<22])
+        precondition(StudioMatch(target: "Ann, vamos.", heard: "Anna", ignoring: ["Ann"])
+            .nameRanges(in: "Ann, vamos.").isEmpty)
+    }
+
+    private static func checkRetries() {
+        let sentence = "Vi hittade en jordgubbstårta på verandan."
+        let start = StudioMatch(target: sentence, heard: "Vi hittade en").accumulating(nil)
+        let end = StudioMatch(target: sentence, heard: "Jord gubbs tårta på verandan.")
+        let all = end.accumulating(start)
+        precondition(start.percent == 50 && end.percent == 50 && all.percent == 100)
+        precondition(all.pieces.map(\.text).joined() == sentence)
+        precondition(all.pieces.allSatisfy { $0.matched != false })
+        precondition(StudioMatch(target: sentence, heard: "").accumulating(all).percent == 100)
+
+        let phrase = "Go, go home!"
+        let once = StudioMatch(target: phrase, heard: "go")
+        let replay = once.accumulating(once).accumulating(once)
+        precondition(replay.percent == 33)
+        precondition(replay.pieces.filter { $0.matched == true }.count == 1)
+        let home = StudioMatch(target: phrase, heard: "home").accumulating(replay)
+        precondition(home.percent == 66)
+        precondition(StudioMatch(target: phrase, heard: "go go").accumulating(home).percent == 100)
+        precondition(StudioMatch(target: "Go, go now!", heard: "now").accumulating(home).percent == 33)
+        let name = StudioMatch(target: "Mira, stop!", heard: "Mira")
+        let skip = StudioMatch(target: "Mira, stop!", heard: "Mira", ignoring: ["Mira"])
+        precondition(skip.accumulating(name).percent == 0 && skip.pieces.first?.matched == nil)
+        let typo = StudioMatch(target: "My house.", heard: "My horse.")
+        precondition(typo.accumulating(typo).percent == 90)
+        precondition(StudioMatch(target: "My house.", heard: "house").accumulating(typo).percent == 100)
+
+        #if os(macOS)
+        let question = "やまのうえだよ"
+        for heard in ["山の上だよ", "ヤマノウエダヨ", "やまのうえだよ"] {
+            precondition(StudioMatch(target: question, heard: heard).percent == 100)
+        }
+        let target = "ねえ！ ミナはかせに はなを おくろう！ あすのあさね！"
+        func match(_ text: String) -> StudioMatch {
+            StudioMatch(target: target, heard: text, ignoring: ["ミナ"])
+        }
+        let first = match("ねえ、ミナ博士に花をおくろう。")
+        let full = match("あすの朝ね。").accumulating(first)
+        precondition(full.percent == 100 && full.pieces.map(\.text).joined() == target)
+        precondition(full.pieces.filter { $0.matched == nil }.map(\.text).joined().contains("ミナ"))
+        let partial = match("ねえ、ミナハセに花をおくろう。あすの朝ね。")
+        precondition(partial.percent == 94)
+        precondition(partial.pieces.filter { $0.matched == false }.map(\.text) == ["か"])
+        precondition(match("はかせ").accumulating(partial).percent == 100)
+        precondition(StudioMatch(target: "忘れ物！", heard: "わすれもの").percent == 100)
+        #endif
     }
 }
