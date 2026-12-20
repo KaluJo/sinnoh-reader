@@ -36,6 +36,28 @@ private final class ProviderStub: URLProtocol {
 
     private func send(_ object: Object) { respond(try! JSONSerialization.data(withJSONObject: object)) }
 
+    private func translation(_ system: String, _ text: String) -> String {
+        guard system.contains("originalGroups") else { return "おはよう。" }
+        if text == "Bad format" { return "I have no translation" }
+        if text == "No line" { return #"{"translation":"","english":"Missing"}"# }
+        if text == "Markup" { return #"{"translation":"<tag>Hi</tag>","english":"Hi"}"# }
+        if text == "No English" { return #"{"translation":"おはよう。"}"# }
+        if text == "Overlap" { return #"{"translation":"朝ですよ","english":"Morning","originalGroups":["Over","Overlap"],"targetGroups":["朝","ですよ"],"englishGroups":["Morn","ing"]}"# }
+        if text == "Hi Hi" { return #"{"translation":"やあ","english":"Hello","originalGroups":["Hi"],"targetGroups":["やあ"],"englishGroups":["Hello"]}"# }
+        if text == "Extra" { return #"{"translation":"猫","english":"Cat","originalGroups":["Extra"],"targetGroups":["猫"],"englishGroups":["Dog"]}"# }
+        if text == "abcdefg" { return #"{"translation":"abcdefg","english":"abcdefg","originalGroups":["a","b","c","d","e","f","g"],"targetGroups":["a","b","c","d","e","f","g"],"englishGroups":["a","b","c","d","e","f","g"]}"# }
+        if text == "See it?" {
+            precondition(system.contains("pair already includes English"))
+            return #"{"translation":"見える？","originalGroups":["See it"],"targetGroups":["見える"]}"#
+        }
+        precondition(text == "Ich sehe dich." && system.contains("Also translate into everyday English"))
+        return """
+        ```json
+        {"translation":"君が見える。","english":"I see you.","originalGroups":["sehe","dich"],"targetGroups":["見える","君"],"englishGroups":["see","you"]}
+        ```
+        """
+    }
+
     override func startLoading() {
         let url = request.url!
         precondition(url.scheme == "https" && request.httpMethod == "POST")
@@ -64,13 +86,17 @@ private final class ProviderStub: URLProtocol {
                 respond(Data("Private message \(demoKey)".utf8), status: status)
             } else {
                 precondition(model == "claude-haiku-5-5")
-                send(["stop_reason": "end_turn", "content": [["type": "text", "text": "おはよう。"]]])
+                let text = (fields!["messages"] as! [[String: String]])[0]["content"]!
+                let output = translation(fields!["system"] as! String, text)
+                send(["stop_reason": "end_turn", "content": [["type": "text", "text": output]]])
             }
         case "generativelanguage.googleapis.com":
             precondition(header("x-goog-api-key") == demoKey)
             precondition(url.path == "/v1beta/models/gemini-3.1-flash-lite:generateContent")
-            precondition(fields?["systemInstruction"] != nil)
-            let parts: [Object] = [["text": "reasoning", "thought": true], ["text": "おはよう。"]]
+            let system = (fields!["systemInstruction"] as! Object)["parts"] as! [[String: String]]
+            let input = (fields!["contents"] as! [Object])[0]["parts"] as! [[String: String]]
+            let output = translation(system[0]["text"]!, input[0]["text"]!)
+            let parts: [Object] = [["text": "reasoning", "thought": true], ["text": output]]
             send(["candidates": [["finishReason": "STOP", "content": ["parts": parts]]]])
         case "api.openai.com":
             precondition(header("Authorization") == "Bearer \(demoKey)")
@@ -78,14 +104,20 @@ private final class ProviderStub: URLProtocol {
             case "/v1/responses":
                 precondition(fields?["store"] as? Bool == false)
                 precondition(fields?["model"] as? String == "gpt-5-mini")
-                let answer = ["type": "output_text", "text": "おはよう。"]
+                let translation = translation(fields!["instructions"] as! String, fields!["input"] as! String)
+                let answer = ["type": "output_text", "text": translation]
                 let output: [Object] = [["type": "reasoning"], ["type": "message", "content": [answer]]]
                 send(["status": "completed", "output": output])
             case "/v1/chat/completions":
                 precondition(fields?["model"] as? String == "gpt-audio-1.5")
                 precondition(fields?["audio"] as? [String: String] == ["format": "wav", "voice": "alloy"])
                 let text = (fields!["messages"] as! [[String: String]]).last!["content"]!
-                let transcript = text == "안녕하세요." ? "안녕하세요!" : "A different sentence"
+                let transcript: String
+                switch text {
+                case "안녕하세요.": transcript = "안녕하세요!"
+                case "見える": transcript = "見える。"
+                default: transcript = "A different sentence"
+                }
                 let audio = ["data": wav.base64EncodedString(), "transcript": transcript]
                 send(["choices": [["finish_reason": "stop", "message": ["audio": audio]]]])
             case "/v1/audio/transcriptions":
@@ -173,6 +205,25 @@ private final class ProviderStub: URLProtocol {
                 let text = try await StudioProviders.translate(text: "Good morning", from: "English", to: "Japanese",
                                                               provider: provider, key: demoKey, model: "")
                 precondition(text == "おはよう。")
+                let grouped = try await StudioProviders.translateAligned(text: "Ich sehe dich.", from: "German", to: "Japanese",
+                                                                        provider: provider, key: demoKey, model: "")
+                precondition(grouped.translation == "君が見える。" && grouped.english == "I see you.")
+                precondition(grouped.originalGroups == ["sehe", "dich"] && grouped.targetGroups == ["見える", "君"])
+                precondition(grouped.englishGroups == ["see", "you"])
+            }
+            func groups(_ text: String, source: String = "German") async throws -> StudioAlignment {
+                try await StudioProviders.translateAligned(text: text, from: source, to: "Japanese",
+                                                           provider: "openai", key: demoKey, model: "")
+            }
+            let pair = try await groups("See it?", source: "American English")
+            precondition(pair.english.isEmpty && pair.englishGroups.isEmpty && pair.targetGroups == ["見える"])
+            for bad in ["Bad format", "No line", "Markup", "No English"] {
+                await mustFail { _ = try await groups(bad) }
+            }
+            for ambiguous in ["Overlap", "Hi Hi", "Extra", "abcdefg"] {
+                let line = try await groups(ambiguous)
+                precondition(!line.translation.isEmpty && !line.english.isEmpty)
+                precondition(line.originalGroups.isEmpty && line.targetGroups.isEmpty && line.englishGroups.isEmpty)
             }
             func play(_ provider: String, locale: String = "ko-KR", text: String = "안녕하세요.",
                       voice: String = "", model: String = "", region: String = "switzerlandnorth") async throws -> Data {
@@ -180,6 +231,8 @@ private final class ProviderStub: URLProtocol {
                                                      key: demoKey, model: model, voice: voice, region: region)
             }
             let openAI = try await play("openai")
+            let phrase = try await play("openai", locale: "ja-JP", text: "見える")
+            precondition(phrase == wav)
             let eleven = try await play("elevenlabs")
             let multilingual = try await play("elevenlabs", model: "eleven_multilingual_v2")
             let thai = try await play("elevenlabs", locale: "th-TH", text: "สวัสดี")
@@ -216,6 +269,6 @@ private final class ProviderStub: URLProtocol {
                 }
             }
         }
-        print("PASS six services, translation, speech, transcription, privacy, input validation and errors (offline)")
+        print("PASS six services, translation, phrase alignment and playback, transcription, privacy, input validation and errors (offline)")
     }
 }

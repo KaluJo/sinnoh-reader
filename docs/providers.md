@@ -6,7 +6,7 @@ For live dialogue, choose a translation service. Add a voice service if you want
 
 ## Connect an account
 
-1. Create an API key (a private code that lets Studio use your account) from the provider’s link below. Create a separate key for Studio so you can turn it off independently.
+1. Create an API key (i.e., a private code that lets Studio use your account, e.g., an ElevenLabs key) from the provider’s link below. Create a separate key for Studio so you can turn it off independently.
 2. Open **Settings → API keys**, select the service, paste your key and save. If you chose Azure, enter the region of your Speech resource as well.
 3. Choose the service for the task you want. Leave the model field blank to use the default. A model name tells the service which version to run, such as `gpt-transcribe` for recorded answers.
 4. Try one line before you enable automatic playback. Each provider sets its own fees. Studio’s request limit counts attempts during a session. Check your provider’s account for actual charges.
@@ -14,6 +14,10 @@ For live dialogue, choose a translation service. Add a voice service if you want
 Studio checks the Mac login keychain first. If the key is missing, Studio can use a setting inherited from the program that launched it, such as `OPENAI_API_KEY` from a terminal. Removing a saved key leaves that setting in effect. For a Mac app opened in Finder, use **Settings → API keys**.
 
 ## Translation
+
+To prepare **Play view**, Studio asks for the translation and up to six matching phrases in the same request, even if you start in the wider window. If neither language is English, the same request includes an English translation. Longer replies can cost more. Turn this off under **Settings → Services → Play view**. Battle lines skip phrase matching. A supplied translation can include phrases, so Studio can use it without calling a translation service.
+
+Tap a highlighted phrase to hear it in that row’s language. A hosted voice receives the selected phrase. Replaying it can use the audio already in memory. If a service returns a phrase that appears twice or overlaps another selection, Studio shows the translation without those highlights.
 
 - **Anthropic** uses `claude-haiku-5-5`. Create a key in your Claude Console workspace or supply `ANTHROPIC_API_KEY`. If your Claude plan includes monthly API credits, link the Console organization that owns your key to that plan. [Claude credits and billing](https://support.claude.com/en/articles/8977456-how-do-i-pay-for-my-claude-api-usage) [Claude Console keys](https://platform.claude.com/settings/keys) · [Messages](https://platform.claude.com/docs/en/api/messages/create) · [Model names](https://platform.claude.com/docs/en/models/overview) · [API versions](https://platform.claude.com/docs/en/api/versioning)
 - **Google Gemini** uses `gemini-3.1-flash-lite`. Create a key for a project in Google AI Studio or supply `GEMINI_API_KEY`. If you choose another model, enter just its name, without a `models/` prefix. [Google AI Studio keys](https://aistudio.google.com/apikey) · [Key setup](https://ai.google.dev/gemini-api/docs/api-key) · [Text generation](https://ai.google.dev/api/generate-content) · [Models](https://ai.google.dev/gemini-api/docs/models)

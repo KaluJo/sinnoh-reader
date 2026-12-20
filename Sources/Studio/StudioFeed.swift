@@ -9,15 +9,17 @@ struct StudioEvent: Equatable {
     let names: [String]
     let battle: Bool
     let translations: [String: String]
+    var phrases: [String: [String]] = [:]
 
     init(id: String, text: String, speaker: String, names: [String], battle: Bool,
-         translations: [String: String] = [:]) {
+         translations: [String: String] = [:], phrases: [String: [String]] = [:]) {
         self.id = id
         self.text = text
         self.speaker = speaker
         self.names = names
         self.battle = battle
         self.translations = translations
+        self.phrases = phrases
     }
 }
 
@@ -37,6 +39,7 @@ struct StudioFeed {
         case missingID = "Give each line its own short text ID."
         case invalidNames = "Use at most 32 names and up to 80 characters per name or speaker."
         case invalidTranslations = "Use short language codes and up to 2,000 characters per translation."
+        case invalidPhrases = "Match up to six phrases per language. Copy the exact words and leave a blank for a missing phrase."
         var errorDescription: String? { rawValue }
     }
 
@@ -49,6 +52,7 @@ struct StudioFeed {
         let names: [String]?
         let battle: Bool?
         let translations: [String: String]?
+        let phrases: [String: [String]]?
 
         // FullDex supplies a session and a sequence number instead of a line ID.
         let session: String?
@@ -112,7 +116,17 @@ struct StudioFeed {
         guard translations.allSatisfy({ (1...32).contains($0.key.count) && $0.value.count <= 2_000 }) else {
             throw FeedError.invalidTranslations
         }
+        let phrases = snapshot.phrases ?? [:]
+        let groups = phrases.values.first?.count ?? 0
+        for (language, parts) in phrases {
+            let line = translations[language] ?? text
+            guard (1...32).contains(language.count), parts.count == groups, groups <= 6,
+                  parts.allSatisfy({ $0.isEmpty || (!$0.allSatisfy(\.isWhitespace) && line.contains($0)) }) else {
+                throw FeedError.invalidPhrases
+            }
+        }
         return StudioEvent(id: id, text: text, speaker: speaker, names: names.filter { !$0.isEmpty },
-                           battle: snapshot.inBattle ?? snapshot.battle ?? false, translations: translations)
+                           battle: snapshot.inBattle ?? snapshot.battle ?? false, translations: translations,
+                           phrases: phrases)
     }
 }

@@ -20,14 +20,17 @@ Studio holds the selection in memory. It neither saves a screenshot to disk nor 
    python3 examples/feed.py --demo
    ```
 
-2. In Studio, set the source language to English. Choose Japanese, Korean, Standard German, Swiss German (Zurich), or Swedish. The scene includes translations for all five, so you can use **Enter my own translation**, **Mac voices**, and **Type my answer** without signing up for a service.
+2. In Studio, set the source language to **German**. Choose Swedish, Japanese, Korean, Swiss German (Zurich), or English to practice. The scene includes translations for all five, so you can use **Enter my own translation**, **Mac voices**, and **Type my answer** without signing up for a service.
 3. Open **Live dialogue** and click **Choose file…**. Press Shift-Command-G, paste the path below, then press Return. Select the file and click **Follow**.
 
    ```text
    ~/Library/Application Support/Sinnoh Studio/Dialogue.json
    ```
 
-4. Look for “Wait! Did you hear that whistle?” in Studio. To try the next line, press Return in **Terminal**. The scene ends after four lines. Click **Pause** in Studio when you're done.
+4. Switch to **Play view** and look for “Warte! Hast du den Pfiff gehört?” The compact window puts your study language at the top and the German original at the bottom. When the file includes English, it appears in the middle. If you already use English as your source or study language, you see it once in that position.
+5. Press Return in **Terminal** to advance one bubble. On the third line, compare the color of *die Karte* with *the map* and, in Swedish, *kartan*. The colors follow the meaning even when the word order changes. The scene ends after four lines. Click **Pause** in Studio when you're done.
+
+To advance automatically every five seconds, run `python3 examples/feed.py --demo --interval 5`. For an English original, add `--demo-source en` and select English as Studio’s source language. The demo also accepts `de`, `gsw`, `sv`, `ja`, and `ko`.
 
 The helper keeps the last line in the file so you can review it. To mark the bubble as closed, run `python3 examples/feed.py --clear`. To put the file somewhere else, add `--output "$HOME/Desktop/Practice.json"` to every command and choose that file in Studio.
 
@@ -56,8 +59,8 @@ For a private trial, use the three settings above. With an online translator, th
 To try a single line, run the following command. The speaker label is separate from the words you practice. Use `--name` for each name the learner may skip.
 
 ```sh
-python3 examples/feed.py --speaker Scout --name Pia --text "Pia, can you read the map?" \
-  --translation "de=Pia, kannst du die Karte lesen?" --translation "sv=Pia, kan du läsa kartan?"
+python3 examples/feed.py --speaker Scout --name Pia --text "Pia, kannst du die Karte lesen?" \
+  --translation "en=Pia, can you read the map?" --translation "sv=Pia, kan du läsa kartan?"
 ```
 
 If your emulator or translation tool writes one complete line to a text log each time a bubble appears, follow that log in Terminal. Replace the example path with yours.
@@ -88,10 +91,20 @@ The file contains one JSON object (i.e., a set of named values, e.g., the line b
 {
   "version": 1,
   "id": "crossing-7",
-  "text": "Pia, can you read the map?",
+  "text": "Pia, kannst du die Karte lesen?",
   "speaker": "Scout",
-  "names": ["Pia"],
-  "translations": {"de": "Pia, kannst du die Karte lesen?"},
+  "names": ["Pia", "ピア"],
+  "translations": {
+    "en": "Pia, can you read the map?",
+    "sv": "Pia, kan du läsa kartan?",
+    "ja": "ピア、地図は読める？"
+  },
+  "phrases": {
+    "de": ["Pia", "kannst du", "die Karte", "lesen"],
+    "en": ["Pia", "can you", "the map", "read"],
+    "sv": ["Pia", "kan du", "kartan", "läsa"],
+    "ja": ["ピア", "", "地図は", "読める"]
+  },
   "battle": false
 }
 ```
@@ -101,5 +114,9 @@ The file contains one JSON object (i.e., a set of named values, e.g., the line b
 - `speaker`, `names`, and `battle` are optional. Use up to 80 characters for the speaker and each of up to 32 names. Set `battle` to `true` for lines learners can filter out during combat.
 - You can include `translations` keyed by [language code](../Sources/Studio/StudioLanguages.swift), e.g., `ja` for Japanese or `gsw` for Swiss German. Studio uses a supplied translation for the selected language before contacting a translator. Include spellings such as `ピア` in `names` if they appear in the translation.
 - To close a bubble, write `{"version":1,"active":false}`. Give the next bubble a fresh ID.
+
+### Match phrases across languages
+
+To add colors, include `phrases` for the original and each translation you want to mark. Use up to six slots per language and give each list the same length. Copy each phrase exactly as it appears in that line, including capitalization. The third slot in the example always means “the map,” even though *read* comes first in English. Leave an empty string (`""`) when a language skips part of the phrase, as Japanese does in the second slot. You can pass the same lists to the Python writer with `publish(..., phrases=phrases)`.
 
 Write the completed file under a temporary name in the same folder, then replace the current file in one step. The [example writer](../examples/feed.py) uses `os.replace` for this. Studio reads the latest bubble, so a burst of updates can skip intermediate lines. Send one finished line per bubble and choose a short enough wait in Studio for the pace of your game.

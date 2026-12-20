@@ -20,6 +20,14 @@ struct StudioView: View {
     @FocusState private var writing: Bool
 
     var body: some View {
+        Group {
+            if session.playView { StudioPlayView(session: session) }
+            else { workspace }
+        }
+        .sheet(isPresented: $session.showPreferences) { StudioSettings(session: session).buttonStyle(.automatic) }
+    }
+
+    private var workspace: some View {
         HStack(spacing: 0) {
             sidebar
             VStack(spacing: 0) {
@@ -52,7 +60,6 @@ struct StudioView: View {
         .buttonStyle(TrailButton())
         .environment(\.colorScheme, .light)
         .frame(minWidth: 830, minHeight: 600)
-        .sheet(isPresented: $session.showPreferences) { StudioSettings(session: session).buttonStyle(.automatic) }
     }
 
     private var sidebar: some View {
@@ -72,6 +79,8 @@ struct StudioView: View {
                     .foregroundStyle(.white.opacity(0.8)).padding(.horizontal, 12)
             }
             Divider().overlay(.white.opacity(0.16)).padding(.vertical, 8)
+            sideButton("Play view", "sidebar.right", false) { session.setPlayView(true) }
+                .keyboardShortcut("p", modifiers: [.command, .shift])
             sideButton("Settings", "gearshape", false) { session.openSettings() }.keyboardShortcut(",", modifiers: .command)
             sideButton("API keys", "key", false) { session.openSettings(tab: 2) }
         }.padding(.horizontal, 13).padding(.bottom, 19).frame(width: 186).background(Color.pine)

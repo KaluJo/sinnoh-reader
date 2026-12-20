@@ -129,6 +129,11 @@ struct StudioSettings: View {
         } footer: {
             Text("Leave model names blank to use the defaults. Hosted services receive the line or recording you send and may charge your account. Voices are computer-generated.")
         }
+        Section("Play view") {
+            Toggle("Match phrases and include English when translating", isOn: Binding(
+                get: { config.phraseMatches ?? true }, set: { config.phraseMatches = $0 }))
+            Text("Uses the same translation request. Longer replies can cost more. Battle lines skip this step.").foregroundStyle(.secondary)
+        }
         Section("Practice") {
             Stepper("Pass at \(config.threshold)% word match", value: $config.threshold, in: 50...100)
             Text("The score compares the words you said or typed. Speech recognition can miss an accent or a name.").foregroundStyle(.secondary)

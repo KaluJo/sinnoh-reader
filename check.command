@@ -11,7 +11,9 @@ run_checks() {
     "$out/$check_name"
 }
 run_checks Language Sources/Studio/StudioLanguages.swift
+run_checks Phrase Sources/Studio/StudioLanguages.swift Sources/Studio/StudioPhrases.swift
 run_checks Provider Sources/Studio/StudioProviders.swift
 run_checks Feed Sources/Studio/StudioFeed.swift
 run_checks Capture Sources/Studio/StudioProviders.swift Sources/Studio/StudioCapture.swift
 run_checks Session Sources/Studio/*.swift
+run_checks Play Sources/Studio/*.swift

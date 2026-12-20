@@ -14,39 +14,44 @@ import uuid
 DEFAULT = Path.home() / "Library/Application Support/Sinnoh Studio/Dialogue.json"
 WRITER = "sinnoh-studio-example"
 MAX_BYTES = 65_536
+# Phrase positions track meaning, even where the words change places.
 DEMO = (
-    ("Scout", "Wait! Did you hear that whistle?", {
-        "ja": "待って！今の笛の音、聞こえた？",
-        "ko": "잠깐! 방금 휘파람 소리 들었어?",
-        "de": "Warte! Hast du den Pfiff gehört?",
-        "gsw": "Wart! Häsch de Pfiff ghört?",
-        "sv": "Vänta! Hörde du visslingen?",
+    ("Scout", {
+        "de": ("Warte! Hast du den Pfiff gehört?", ["Warte", "Hast du", "den Pfiff", "gehört"]),
+        "en": ("Wait! Did you hear that whistle?", ["Wait", "Did you", "that whistle", "hear"]),
+        "gsw": ("Wart! Häsch de Pfiff ghört?", ["Wart", "Häsch", "de Pfiff", "ghört"]),
+        "sv": ("Vänta! Hörde du visslingen?", ["Vänta", "du", "visslingen", "Hörde"]),
+        "ja": ("待って！今の笛の音、聞こえた？", ["待って", "", "今の笛の音", "聞こえた"]),
+        "ko": ("잠깐! 방금 휘파람 소리 들었어?", ["잠깐", "", "방금 휘파람 소리", "들었어"]),
     }),
-    ("Ferry pilot", "The little boat leaves at sunset.", {
-        "ja": "小さな船は日が沈むころに出ますよ。",
-        "ko": "작은 배는 해 질 때 출발해요.",
-        "de": "Das kleine Boot legt bei Sonnenuntergang ab.",
-        "gsw": "S chliine Boot fahrt ab, wänn d Sunne undergaht.",
-        "sv": "Den lilla båten går vid solnedgången.",
+    ("Ferry pilot", {
+        "de": ("Das kleine Boot fährt bei Sonnenuntergang.", ["Das kleine Boot", "fährt", "bei Sonnenuntergang"]),
+        "en": ("The little boat leaves at sunset.", ["The little boat", "leaves", "at sunset"]),
+        "gsw": ("S chliine Boot fahrt, wänn d Sunne undergaht.", ["S chliine Boot", "fahrt", "wänn d Sunne undergaht"]),
+        "sv": ("Den lilla båten går vid solnedgången.", ["Den lilla båten", "går", "vid solnedgången"]),
+        "ja": ("小さな船は日が沈むころに出ますよ。", ["小さな船は", "出ますよ", "日が沈むころに"]),
+        "ko": ("작은 배는 해 질 때 출발해요.", ["작은 배는", "출발해요", "해 질 때"]),
     }),
-    ("Scout", "Pia, can you read the map?", {
-        "ja": "ピア、地図は読める？",
-        "ko": "피아, 지도 볼 줄 알아?",
-        "de": "Pia, kannst du die Karte lesen?",
-        "gsw": "Pia, chasch d Charte läse?",
-        "sv": "Pia, kan du läsa kartan?",
+    ("Scout", {
+        "de": ("Pia, kannst du die Karte lesen?", ["Pia", "kannst du", "die Karte", "lesen"]),
+        "en": ("Pia, can you read the map?", ["Pia", "can you", "the map", "read"]),
+        "gsw": ("Pia, chasch d Charte läse?", ["Pia", "chasch", "d Charte", "läse"]),
+        "sv": ("Pia, kan du läsa kartan?", ["Pia", "kan du", "kartan", "läsa"]),
+        "ja": ("ピア、地図は読める？", ["ピア", "", "地図は", "読める"]),
+        "ko": ("피아, 지도 볼 줄 알아?", ["피아", "줄 알아", "지도", "볼"]),
     }),
-    ("Pia", "We can take the shortcut through the orchard.", {
-        "ja": "果樹園を抜ければ近道だよ。",
-        "ko": "과수원을 가로질러 가면 더 빨라.",
-        "de": "Wir können durch den Obstgarten abkürzen.",
-        "gsw": "Mir chönd dur de Obstgarte abchürze.",
-        "sv": "Vi kan ta genvägen genom fruktträdgården.",
+    ("Pia", {
+        "de": ("Wir können durch den Obstgarten abkürzen.", ["Wir können", "durch den Obstgarten", "abkürzen"]),
+        "en": ("We can take the shortcut through the orchard.", ["We can", "through the orchard", "take the shortcut"]),
+        "gsw": ("Mir chönd dur de Obstgarte abchürze.", ["Mir chönd", "dur de Obstgarte", "abchürze"]),
+        "sv": ("Vi kan ta genvägen genom fruktträdgården.", ["Vi kan", "genom fruktträdgården", "ta genvägen"]),
+        "ja": ("果樹園を抜ければ近道だよ。", ["", "果樹園を抜ければ", "近道だよ"]),
+        "ko": ("과수원을 가로질러 가면 더 빨라.", ["", "과수원을 가로질러 가면", "더 빨라"]),
     }),
 )
 
 
-def publish(output, text, speaker="", names=(), battle=False, translations=None):
+def publish(output, text, speaker="", names=(), battle=False, translations=None, phrases=None):
     """Replace a snapshot in one step so the reader always sees valid JSON."""
     text = " ".join(text.split())
     if len(text) > 2_000:
@@ -56,6 +61,14 @@ def publish(output, text, speaker="", names=(), battle=False, translations=None)
     translations = translations or {}
     if any(not 1 <= len(code) <= 32 or len(line) > 2_000 for code, line in translations.items()):
         raise ValueError("Use short language codes and up to 2,000 characters per translation.")
+    phrases = phrases or {}
+    groups = len(next(iter(phrases.values()), []))
+    for code, parts in phrases.items():
+        sentence = translations.get(code, text)
+        if not 1 <= len(code) <= 32 or not isinstance(parts, list) or len(parts) != groups or groups > 6:
+            raise ValueError("Match up to six phrases and keep the same number of slots in each language.")
+        if any(not isinstance(p, str) or (p and (not p.strip() or p not in sentence)) for p in parts):
+            raise ValueError(f"Use exact text for each {code} phrase or an empty string for a missing phrase.")
     event = {
         "version": 1,
         "writer": WRITER,
@@ -66,6 +79,7 @@ def publish(output, text, speaker="", names=(), battle=False, translations=None)
         "names": list(names),
         "battle": battle,
         "translations": translations,
+        "phrases": phrases,
     }
     data = json.dumps(event, ensure_ascii=False).encode("utf-8")
     if len(data) > MAX_BYTES:
@@ -130,6 +144,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--demo", action="store_true", help="Advance through a short scene with Return.")
+    parser.add_argument("--demo-source", choices=tuple(DEMO[0][1]), default="de",
+                        help="Original language for the demo. Defaults to German.")
+    parser.add_argument("--interval", type=float, help="Seconds between demo lines. Leave out to use Return.")
     mode.add_argument("--text", help="Publish one line.")
     mode.add_argument("--stdin", action="store_true", help="Publish each incoming line as it arrives.")
     mode.add_argument("--watch-clipboard", action="store_true", help="Opt in to following new copied text on macOS.")
@@ -141,6 +158,8 @@ def main():
     parser.add_argument("--translation", action="append", default=[], metavar="LANG=LINE",
                         help="Include a translation with --text, for example 'ja=こんにちは！'. Repeat as needed.")
     args = parser.parse_args()
+    if args.interval is not None and (not args.demo or not 0.1 <= args.interval <= 3_600):
+        parser.error("Use --interval with --demo and choose 0.1 to 3,600 seconds.")
     if args.translation and args.text is None:
         parser.error("--translation goes with --text.")
     translations = {}
@@ -157,11 +176,17 @@ def main():
 
     try:
         if args.demo:
-            for index, (speaker, text, localized) in enumerate(DEMO):
+            for index, (speaker, lines) in enumerate(DEMO):
                 if index:
-                    input("Press Return for the next line. ")
-                names = ["Pia", "ピア", "피아"] if "Pia" in text else []
-                publish(output, text, speaker, names, translations=localized)
+                    if args.interval is None:
+                        input("Press Return for the next line. ")
+                    else:
+                        time.sleep(args.interval)
+                text = lines[args.demo_source][0]
+                localized = {code: line for code, (line, _) in lines.items() if code != args.demo_source}
+                phrases = {code: parts for code, (_, parts) in lines.items()}
+                names = ["Pia", "ピア", "피아"] if "Pia" in lines["de"][0] else []
+                publish(output, text, speaker, names, translations=localized, phrases=phrases)
                 print(f"{speaker}: {text}", flush=True)
         elif args.watch_clipboard:
             watch_clipboard(output, send)

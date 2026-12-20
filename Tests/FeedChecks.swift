@@ -35,6 +35,14 @@ struct FeedChecks {
         let repeatRead = try StudioFeed.read(file)
         let sameWords = try read(#"{"version":1,"id":"b","text":"海へ 行こう！"}"#)
         precondition(line == repeatRead && sameWords?.id != line?.id && sameWords?.battle == false)
+        precondition(sameWords?.phrases.isEmpty == true)
+
+        let colored = try read(#"{"version":1,"id":"c","text":"Du liest die Karte.","translations":{"en":"You read the map.","ja":"地図を読む。"},"phrases":{"de":["Du","die Karte","liest"],"en":["You","the map","read"],"ja":["","地図を","読む"]}}"#)
+        precondition(colored?.phrases["ja"] == ["", "地図を", "読む"])
+        precondition(colored?.phrases["en"]?[1] == "the map")
+        reject(#"{"version":1,"id":"c","text":"Hi","phrases":{"en":["Hi","Hi","","","","",""]}}"#)
+        reject(#"{"version":1,"id":"c","text":"Hi","phrases":{"en":["Bye"]}}"#)
+        reject(#"{"version":1,"id":"c","text":"Hi","phrases":{"en":["Hi"],"de":["Hi",""]}}"#)
 
         let fullDex = #"{"version":1,"pid":512,"session":"one","game":"de","sequence":8,"active":true,"text":"Guten Morgen!","inBattle":true,"bank":1,"message":42,"page":0}"#
         let first = try read(fullDex)
@@ -79,6 +87,10 @@ struct FeedChecks {
         precondition(custom?.translations["ja"] == "ピア、一緒に行こう！" && custom?.translations.count == 2)
         let cleared = try publish(["--clear"])
         precondition(cleared == nil)
-        print("Passed live dialogue checks, including the Python example and FullDex snapshots.")
+        let demo = try publish(["--demo", "--interval", "0.1"])
+        precondition(demo?.text == "Wir können durch den Obstgarten abkürzen.")
+        precondition(demo?.translations.count == 5 && demo?.translations["en"] != nil)
+        precondition(demo?.phrases.count == 6 && demo?.phrases["ja"]?.first == "")
+        print("Passed live dialogue, multilingual phrase matching, and FullDex checks.")
     }
 }

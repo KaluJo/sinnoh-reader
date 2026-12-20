@@ -23,6 +23,32 @@ struct StudioLine: Identifiable, Equatable, Codable {
     var target: String
     var speaker: String
     var names: [String]
+    // Optional fields keep bookmarks from earlier releases readable.
+    var english: String?
+    var phrases: [String: [String]]?
+    var storyTurn: Int?
+
+    var languages: [String] {
+        var ids = translation.isEmpty ? [] : [target]
+        if source != "en", target != "en", english?.isEmpty == false { ids.append("en") }
+        ids.append(source)
+        return ids
+    }
+
+    func text(for id: String) -> String {
+        if id == source { return original }
+        if id == target { return translation }
+        return id == "en" ? english ?? "" : ""
+    }
+
+    func segments(_ id: String) -> [(text: String, group: Int)] {
+        if let turn = storyTurn, StudioSample.all.indices.contains(turn) {
+            let groups = StudioPhrases.parts(turn: turn, language: id)
+            if groups.map(\.text).joined() == text(for: id) { return groups }
+        }
+        return StudioPhrases.parts(text: text(for: id), groups: phrases?[id] ?? [])
+    }
+
     func sameText(as other: Self) -> Bool {
         source == other.source && target == other.target &&
         original == other.original && translation == other.translation
@@ -39,6 +65,45 @@ struct StudioLine: Identifiable, Equatable, Codable {
     @Published private(set) var current: StudioLine?
     @Published private(set) var saved: [StudioLine] = []
     @Published private(set) var playing = false
+    @Published private(set) var playView = false
+    @Published private(set) var speakingLanguage: String?
+    var onLayout: ((Bool) -> Void)?
+    func setPlayView(_ enabled: Bool) {
+        guard playView != enabled else { return }
+        playView = enabled
+        onLayout?(enabled)
+    }
+
+    var history: [StudioLine] {
+        switch page {
+        case .live:
+            if let current, sessionLines.last?.sameText(as: current) != true,
+               !sessionLines.contains(where: { $0.id == current.id }) {
+                return sessionLines + [current]
+            }
+            return sessionLines
+        case .saved: return saved
+        default: return []
+        }
+    }
+    var position: Int? {
+        if page == .story { return turn }
+        guard let line = current else { return nil }
+        return history.firstIndex { $0.id == line.id } ?? history.lastIndex { $0.sameText(as: line) }
+    }
+    var count: Int { page == .story ? StudioSample.all.count : history.count }
+    func step(_ offset: Int) {
+        guard let position, (0..<count).contains(position + offset) else { return }
+        if page == .story { changeTurn(position + offset) }
+        else {
+            let destination = history[position + offset]
+            if page == .live && history.count > sessionLines.count, let current {
+                // Keep the unfinished line reachable when the user goes back mid-translation.
+                remember(current)
+            }
+            review(destination)
+        }
+    }
     @Published private(set) var translating = false
     @Published private(set) var listening = false
     @Published private(set) var transcribing = false
@@ -68,7 +133,22 @@ struct StudioLine: Identifiable, Equatable, Codable {
     private var micTask: Task<Void, Never>?
     private var followTask: Task<Void, Never>?
     private var lastEvent: StudioEvent?
-    private var translationCache: [CacheKey: String] = [:]
+    private var translationCache: [CacheKey: Translation] = [:]
+    private struct Translation {
+        let text: String
+        var english: String?
+        var phrases: [String: [String]]?
+        func applying(to line: StudioLine) -> StudioLine {
+            var result = line
+            result.translation = text
+            result.english = line.english?.isEmpty == false ? line.english : english
+            result.phrases = phrases ?? line.phrases
+            if line.source != "en", line.target != "en", result.english != english {
+                result.phrases?.removeValue(forKey: "en")
+            }
+            return result
+        }
+    }
     private let audioCache = NSCache<NSString, NSData>()
     private struct CacheKey: Hashable {
         let text: String
@@ -76,6 +156,7 @@ struct StudioLine: Identifiable, Equatable, Codable {
         let target: String
         let service: StudioService
         let model: String
+        let aligned: Bool
     }
 
     init(defaults: UserDefaults = .standard, initial: StudioPreferences = StudioPreferences()) {
@@ -130,7 +211,8 @@ struct StudioLine: Identifiable, Equatable, Codable {
     private func displayStory() {
         let row = StudioSample.all[turn]
         display(StudioLine(original: row.line(preferences.source), translation: row.line(preferences.target),
-                           source: preferences.source, target: preferences.target, speaker: row.speaker, names: []))
+                           source: preferences.source, target: preferences.target, speaker: row.speaker, names: [],
+                           english: row.line("en"), storyTurn: turn))
     }
 
     func openSettings(tab: Int = 0) {
@@ -291,19 +373,20 @@ struct StudioLine: Identifiable, Equatable, Codable {
         let config = preferences
         let service = config.translator
         let model = config.model("translate", service)
-        let key = CacheKey(text: text, source: config.source, target: config.target, service: service, model: model)
-        var line = StudioLine(original: text, translation: supplied, source: config.source, target: config.target,
-                              speaker: row.speaker, names: row.names)
+        let aligned = (config.phraseMatches ?? true) && !row.battle
+        let key = CacheKey(text: text, source: config.source, target: config.target, service: service, model: model, aligned: aligned)
+        let line = StudioLine(original: text, translation: supplied, source: config.source, target: config.target,
+                              speaker: row.speaker, names: row.names, english: row.translations["en"], phrases: row.phrases)
         display(line)
         if !supplied.isEmpty {
             accept(line, automatic: automatic)
         } else if service == .manual {
-            if !automatic {
+            if automatic { remember(line) }
+            else {
                 errorMessage = "Fill in the translation or choose a translation service in Settings."
             }
         } else if let cached = translationCache[key] {
-            line.translation = cached
-            accept(line, automatic: automatic)
+            accept(cached.applying(to: line), automatic: automatic)
         } else {
             translating = true
             translationTask = Task {
@@ -311,16 +394,25 @@ struct StudioLine: Identifiable, Equatable, Codable {
                 defer { if !Task.isCancelled { translating = false } }
                 do {
                     let credential = try credentialForCall(service)
-                    let result = try await StudioProviders.translate(text: text, from: config.original.translationName,
-                        to: config.study.translationName, provider: service.rawValue, key: credential, model: model)
+                    let result: Translation
+                    if aligned {
+                        let response = try await StudioProviders.translateAligned(text: text, from: config.original.translationName,
+                            to: config.study.translationName, provider: service.rawValue, key: credential, model: model)
+                        var groups = [config.source: response.originalGroups, config.target: response.targetGroups]
+                        if config.source != "en", config.target != "en" { groups["en"] = response.englishGroups }
+                        result = Translation(text: response.translation, english: response.english, phrases: groups)
+                    } else {
+                        let value = try await StudioProviders.translate(text: text, from: config.original.translationName,
+                            to: config.study.translationName, provider: service.rawValue, key: credential, model: model)
+                        result = Translation(text: value)
+                    }
                     guard !Task.isCancelled, current?.id == line.id else { return }
-                    guard !result.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, result.count <= 4000 else {
+                    guard !result.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, result.text.count <= 4000 else {
                         throw StudioIssue("The translation was empty or too long. Try a shorter line.")
                     }
                     if translationCache.count >= 250 { translationCache.removeAll(keepingCapacity: true) }
                     translationCache[key] = result
-                    line.translation = result
-                    accept(line, automatic: automatic)
+                    accept(result.applying(to: line), automatic: automatic)
                 } catch {
                     guard !Task.isCancelled else { return }
                     if automatic { pause() }
@@ -330,13 +422,19 @@ struct StudioLine: Identifiable, Equatable, Codable {
         }
     }
 
+    private func remember(_ line: StudioLine) {
+        if sessionLines.last?.sameText(as: line) == true {
+            sessionLines[sessionLines.count - 1] = line
+        } else {
+            sessionLines.append(line)
+            if sessionLines.count > 100 { sessionLines.removeFirst() }
+        }
+    }
+
     private func accept(_ line: StudioLine, automatic: Bool) {
         current = line
         if automatic {
-            if sessionLines.last?.sameText(as: line) != true {
-                sessionLines.append(line)
-                if sessionLines.count > 100 { sessionLines.removeFirst() }
-            }
+            remember(line)
             if preferences.autoPlay { play() }
         }
     }
@@ -361,11 +459,18 @@ struct StudioLine: Identifiable, Equatable, Codable {
 
     func play(original: Bool = false, slowly: Bool = false) {
         guard let line = current else { return }
-        let text = original ? line.original : line.translation
-        guard !text.isEmpty else { return }
+        play(language: original ? line.source : line.target, slowly: slowly)
+    }
+
+    func play(language id: String, phrase: String? = nil, slowly: Bool = false) {
+        guard !listening, !transcribing, let line = current, line.languages.contains(id) else { return }
+        let full = line.text(for: id)
+        let text = (phrase ?? full).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, full.contains(text), phrase == nil || text.contains(where: { $0.isLetter || $0.isNumber }) else { return }
         stopAudio()
         let config = preferences
-        let language = StudioLanguage.named(original ? line.source : line.target)
+        let language = StudioLanguage.named(id)
+        speakingLanguage = id
         let voice = config.voiceID(language.id)
         let levels = config.voice(language.id)
         let speed = max(0.5, levels.speed * (slowly ? 0.75 : 1))
@@ -375,7 +480,10 @@ struct StudioLine: Identifiable, Equatable, Codable {
         errorMessage = ""
         soundTask = Task {
             guard !Task.isCancelled, current?.id == line.id else { return }
-            let finished: () -> Void = { [weak self] in self?.playing = false }
+            let finished: () -> Void = { [weak self] in
+                self?.playing = false
+                self?.speakingLanguage = nil
+            }
             do {
                 if service == .system {
                     try audio.say(text, locale: language.locale, voice: voice, rate: speed, volume: levels.volume, finished: finished)
@@ -397,6 +505,7 @@ struct StudioLine: Identifiable, Equatable, Codable {
             } catch {
                 guard !Task.isCancelled else { return }
                 playing = false
+                speakingLanguage = nil
                 if following { pause() }
                 errorMessage = error.localizedDescription
             }
@@ -460,7 +569,7 @@ struct StudioLine: Identifiable, Equatable, Codable {
                 let transcript = try await StudioProviders.transcribe(wav: wav,
                     locale: StudioLanguage.named(line.target).locale, provider: service.rawValue,
                     key: credential, model: preferences.model("listen", service), region: preferences.region,
-                    targetHasDigits: line.translation.contains(where: \.isNumber))
+                    targetHasDigits: line.translation.unicodeScalars.contains { $0.properties.generalCategory == .decimalNumber })
                 guard !Task.isCancelled, current?.id == line.id else { return }
                 guard !transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                     throw StudioIssue("I didn’t catch that. Check the input level and try again.")
@@ -478,6 +587,7 @@ struct StudioLine: Identifiable, Equatable, Codable {
         micTask?.cancel()
         audio.stop()
         playing = false
+        speakingLanguage = nil
         listening = false
         transcribing = false
     }

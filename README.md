@@ -4,7 +4,19 @@ This started as a way to practice Swedish while playing Pokémon Platinum. The s
 
 Sinnoh Studio is an open-source Mac companion for learning languages with game dialogue. Bring a line from a game you play, listen to it in another language, hide it and try saying it back. Studio marks the parts to try again. Save the lines you want to remember.
 
-![The trail story in Sinnoh Studio. A Japanese line about a fox with a sandwich appears above its English meaning, with controls for replay, slower speech and answering from memory.](docs/trail-story.png)
+## Keep the game in view
+
+Click **Play view** or press **Shift-Command-P**. The reader fits along the right edge of your screen. You can move it, resize it or unpin it. Switch back to **Studio** whenever you need the full workspace.
+
+The same phrase carries the same color across languages. Try the third line in **Trail story**. Look for the fox in Swedish, Japanese and Korean. Click the colored phrase to hear it and see its matches. Click **Slower** to hear it again.
+
+<p>
+  <img src="docs/play-sv.png" width="31%" alt="Swedish Play view with En räv in teal above the matching English and German phrases.">
+  <img src="docs/play-ja.png" width="31%" alt="Japanese Play view with キツネが in teal. The blue word for sandwich comes before the orange verb.">
+  <img src="docs/play-ko.png" width="31%" alt="Korean Play view with 여우가 in teal and the same English and German meanings underneath.">
+</p>
+
+Your practice language comes first. When you use two languages other than English, an English meaning appears in the middle if available. Hide it in the three-dot menu. Use the arrows to review earlier lines, then click **Follow game** to catch up. Typing an answer or reviewing a line pauses the reader. Your game keeps running.
 
 ## Try it in a minute
 
@@ -20,12 +32,16 @@ The script builds and opens **Sinnoh Studio.app** in the project’s hidden `.bu
 
 Start with **Trail story**. The fox, the missing sandwich and all six lines are included. Pick a language pair at the top, click **Listen**, then hide the practice line with the eye button. Type what you heard and click **Check**. You can do this with an installed Mac voice and no account.
 
+![The trail story in Sinnoh Studio. A Japanese line about a fox with a sandwich appears above its English meaning, with controls for replay, slower speech and answering from memory.](docs/trail-story.png)
+
 ## Practice from a game
 
 - **Paste a line.** Choose **Your own line** and enter the original and a translation. To have Studio translate for you, choose a service under **Settings → Services**. Add names to skip when scoring, separated by commas.
 - **Read one bubble on screen.** Click **Read screen area…** and drag over the dialogue in an emulator. Review the image before sending it to OpenAI or Google Gemini. Correct the text if needed.
 - **Follow a conversation.** Under **Live dialogue**, select a dialogue file and click **Follow**. A compatible FullDex build can supply the current Platinum bubble. Other games can use the included Python helper. Try the four-line ferry scene with `python3 examples/feed.py --demo`. [Connect a game or build your own integration](docs/connecting.md)
 - **Practice out loud.** Choose a speech recognition service, click **Speak** and read the line. Click **Send** to check it. A 90% match passes by default. The score compares words or characters with a transcript, so it can miss differences in pronunciation or alternate spellings.
+
+Play view can match phrases from translations your game supplies or from a translation service. Your service can return the translation, English meaning and matching phrases together. Longer replies can cost more. Turn matching off in **Settings → Services**. You can also skip battle dialogue and set how long a bubble must stay visible in **Settings → Live dialogue**.
 
 The game runs separately. Supply your own game and emulator. This repository contains the learning companion, its original practice material and the tools for bringing dialogue into it. Pokémon is a trademark of its respective owners. This independent project has no affiliation with Nintendo, Game Freak or The Pokémon Company.
 

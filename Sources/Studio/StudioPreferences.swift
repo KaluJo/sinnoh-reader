@@ -59,6 +59,7 @@ struct StudioPreferences: Codable, Equatable {
     var hideMeaning = false
     var autoPlay = false
     var skipBattles = true
+    var phraseMatches: Bool?
     var threshold = 90
     var settle = 0.6
     var requestLimit = 30
