@@ -4,6 +4,14 @@ Practice Japanese, Mandarin or Korean as you play. Sinnoh Studio puts the line y
 
 Start with a short story on your Mac. You can try it without a game, account, microphone or internet connection. When you’re ready, bring your own dialogue and pick any two of 26 language options.
 
+## Seven games, seven speaking tests
+
+The cake expired yesterday. How do you say “Get someone to try it first” in Spanish?
+
+https://github.com/user-attachments/assets/9d4999b9-a4b1-488d-b8d1-d1395f3eb3d8
+
+**Turn on sound** for the 59-second teaser. In this preview of the next Mac version, a sample voice answers in Japanese, Korean, Italian and Spanish. Watch the words turn green as Studio recognizes them.
+
 ## Keep the game in view
 
 Click **Play view** or press **Shift-Command-P**. The reader fits along the right edge of your screen. You can move it, resize it or unpin it. Switch back to **Studio** whenever you need the full workspace.
