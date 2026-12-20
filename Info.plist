@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "https://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDisplayName</key><string>Sinnoh Studio</string>
+    <key>CFBundleName</key><string>Sinnoh Studio</string>
+    <key>CFBundleExecutable</key><string>SinnohStudio</string>
+    <key>CFBundleIdentifier</key><string>io.github.kalujo.sinnoh-studio</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleIconFile</key><string>Studio</string>
+    <key>CFBundleShortVersionString</key><string>1.0.0</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>LSMinimumSystemVersion</key><string>14.0</string>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSMicrophoneUsageDescription</key><string>Studio records your practice line when you click Speak. It sends the recording to your chosen speech service for transcription.</string>
+    <key>NSScreenCaptureUsageDescription</key><string>Studio reads a region you select for your practice line.</string>
+</dict>
+</plist>
