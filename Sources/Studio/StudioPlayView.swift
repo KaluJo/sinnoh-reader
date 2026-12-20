@@ -276,6 +276,15 @@ struct StudioPlayView: View {
                 if !session.following && session.preferences.autoPlay && session.preferences.speech.hosted {
                     Text("\(session.preferences.speech.title) receives each line for playback.").font(.caption).foregroundStyle(quiet)
                 }
+                if session.preferences.prepareNext == true {
+                    HStack {
+                        Label(session.lookAheadStatus, systemImage: "forward.end.fill").lineLimit(1)
+                        Spacer()
+                        if session.preparedHits > 0 {
+                            Text("\(session.preparedHits) used").monospacedDigit()
+                        }
+                    }.font(.caption.weight(.medium)).foregroundStyle(accent)
+                }
                 HStack {
                     Circle().fill(session.following ? accent : quiet).frame(width: 7, height: 7)
                     Text(session.following ? session.liveStatus : "Paused").font(.callout).lineLimit(1)

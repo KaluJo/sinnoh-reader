@@ -54,6 +54,63 @@ Type `YES` to start. Choose the same file as in the ferry scene and click **Foll
 
 For a private trial, use the three settings above. With an online translator, the service can receive each new line while Studio follows the file. An online voice service receives the text it reads aloud. If you use online speech recognition, the service receives your recording. Keep service keys in Studio’s settings. [Service setup and data use](providers.md)
 
+## Prepare the next line
+
+First connect the current bubble as described above. **Choose file…** tells Studio what’s on the screen now. **Choose game or scenes…** gives Studio a place to look for what might happen next. The two files have different jobs.
+
+1. Choose a translator under **Settings → Services**. Turn on **Prepare the next line early** in **Settings → Live dialogue**. If you want the voice ready too, turn on **Read each new translation aloud** and choose a voice service.
+2. With **FullDex** selected, Studio can check the last game in FullDex’s local games folder when you click **Follow**. You can turn this off in Settings. To pick a different game or an existing scene list, click **Choose game or scenes…**. **Forget** removes your manual selection.
+3. Click **Follow**. Watch for **Next line ready** or **Next line and voice ready**. The count goes up when the game actually shows a prepared translation. If the text differs, Studio uses the line the game sent. A prediction never advances the game.
+4. If a scene branches, Studio checks the preceding dialogue. When the choices still disagree, it can use a continuation you’ve seen before. Otherwise it waits. Mark battles with `"battle": true` to stop prediction even when you choose to read battle lines.
+
+Studio prepares at most one line ahead. The service can charge for guesses even if you take another path. Every request counts toward the session limit. Supplied translations skip prediction. See [what leaves your Mac](providers.md#what-leaves-your-mac).
+
+### What each game needs
+
+| Game | What Studio can read | What we tested |
+| --- | --- | --- |
+| Platinum | The current FullDex bubble plus an existing Reader dialogue export for supported German or English editions. Studio checks the edition name, game information, file size and dates. | Live German Platinum and two offscreen replays. The older export can’t verify every byte of the game. |
+| Diamond, Pearl, HeartGold, SoulSilver, Black, White, Black 2, White 2 | Game identification, named plain text inside a DS file where present, or your matching scene list. | Made-up test files. No live playthroughs of these titles. |
+| Game Boy, Game Boy Color and Game Boy Advance | The title or game code for supported Pokémon editions from Red through Emerald, FireRed and LeafGreen. Supply a scene list. | Made-up cartridge information and example scenes. |
+| Other emulators | A scene list beside the game, or a list you select directly. You can also learn from repeated live dialogue alone. | Example files with several extensions. No direct reading of game data for these formats. |
+
+Every game still needs a way to supply the visible line. Recognizing the title alone can’t tell Studio where you are. Many commercial games store dialogue in a custom format. Studio reads ordinary text, leaves protected files alone and never runs game code. For technical details see the [cartridge title field](https://gbdev.io/pandocs/The_Cartridge_Header.html), [Nintendo DS file layout](https://ndspy.readthedocs.io/en/latest/api/rom.html) and [FullDex project](https://github.com/mamesj/fulldex/tree/v1.9.1).
+
+### Give Studio a conversation
+
+For a game called `Ferry.nds`, put a file named `Ferry.dialogue.txt` in the same folder. Write one complete bubble per line. Leave a blank line between conversations. The words must match the live dialogue.
+
+```text
+Where did the boat go?
+It left five minutes ago.
+
+Is that our boat?
+That’s a duck.
+```
+
+You can also choose a scene list directly. Save the example below as `Ferry.scenes.json`. A scene is a group of consecutive bubbles. Give branches separate groups and repeat the shared opening.
+
+```json
+{"version":1,"game":"Ferry.nds","scenes":[["Where did the boat go?","It left five minutes ago."],["Is that our boat?","That’s a duck."]]}
+```
+
+If you write the live dialogue yourself, send the same game name each time. Try these commands one at a time, waiting for the first line to appear before running the second.
+
+```sh
+python3 examples/feed.py --game Ferry.nds --text "Is that our boat?"
+python3 examples/feed.py --game Ferry.nds --text "That’s a duck."
+```
+
+For a custom setup, the [game reader](../examples/index_game.py) can write a private scene list outside this project. Add `--watch` to check for changed files every two seconds. Click **Pause** and then **Follow** to pick up a changed list in Studio.
+
+```sh
+python3 examples/index_game.py "$HOME/Games/Ferry.nds" --output "$HOME/Documents/Ferry.private.json"
+```
+
+### How it did in Platinum
+
+In a replay of 8,945 events from 29 sessions, 3,235 nonbattle lines had another event in the same session. Studio suggested the next line 1,429 times. **1,332 suggestions matched** the next event, or **93.2% of guesses**. It made no suggestion for the other 1,806 eligible lines or any of the 5,685 events marked as battles. This check ignored punctuation, capitalization and spacing and kept learned sequences across sessions. A live request needs the actual text to match before Studio reuses it. These results describe one player’s history.
+
 ## Send lines from another program
 
 To try a single line, run the following command. The speaker label is separate from the words you practice. Use `--name` for each name the learner may skip.
@@ -111,6 +168,7 @@ The file contains one JSON object (i.e., a set of named values, e.g., the line b
 
 - Set `version` to `1`. Give each new bubble a unique text `id` of up to 256 characters. Keep that ID while the bubble stays open. Two different bubbles can contain the same words.
 - Put the visible line in `text` (up to 2,000 characters). Studio joins line breaks with spaces. The entire file may contain up to 65,536 bytes.
+- `game` is an optional game filename, such as `Ferry.nds`. Send it when switching games so Studio can keep their conversations separate.
 - `speaker`, `names`, and `battle` are optional. Use up to 80 characters for the speaker and each of up to 32 names. Set `battle` to `true` for lines learners can filter out during combat.
 - You can include `translations` keyed by [language code](../Sources/Studio/StudioLanguages.swift), e.g., `ja` for Japanese or `gsw` for Swiss German. Studio uses a supplied translation for the selected language before contacting a translator. Include spellings such as `ピア` in `names` if they appear in the translation.
 - To close a bubble, write `{"version":1,"active":false}`. Give the next bubble a fresh ID.

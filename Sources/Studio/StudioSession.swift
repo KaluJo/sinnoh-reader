@@ -57,6 +57,19 @@ struct StudioLine: Identifiable, Equatable, Codable {
 
 @MainActor final class StudioSession: ObservableObject {
     private let defaults: UserDefaults
+    private let readCredential: (StudioService) throws -> String
+    private var credentials: [StudioService: String] = [:]
+
+    func updateCredential(_ provider: StudioService, value: String?) {
+        credentials[provider] = value?.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func credential(_ provider: StudioService) throws -> String {
+        if let value = credentials[provider] { return value }
+        let value = try readCredential(provider)
+        credentials[provider] = value
+        return value
+    }
     private let preferenceKey = "studio.preferences.v1"
     private let savedKey = "studio.bookmarks.v1"
     @Published private(set) var preferences: StudioPreferences
@@ -157,10 +170,15 @@ struct StudioLine: Identifiable, Equatable, Codable {
         let service: StudioService
         let model: String
         let aligned: Bool
+        let previous: String?
+        let game: String
     }
 
-    init(defaults: UserDefaults = .standard, initial: StudioPreferences = StudioPreferences()) {
+    init(defaults: UserDefaults = .standard, initial: StudioPreferences = StudioPreferences(),
+         credential: @escaping (StudioService) throws -> String = StudioKeys.read) {
+        self.readCredential = credential
         self.defaults = defaults
+        gameURL = defaults.string(forKey: "studio.selectedGame").map { URL(fileURLWithPath: $0) }
         preferences = initial
         if let data = defaults.data(forKey: preferenceKey),
            let decoded = try? JSONDecoder().decode(StudioPreferences.self, from: data), decoded.validated {
@@ -170,6 +188,7 @@ struct StudioLine: Identifiable, Equatable, Codable {
            let lines = try? JSONDecoder().decode([StudioLine].self, from: data) {
             saved = lines
         }
+        if let gameURL { gameStatus = "Will check \(gameURL.lastPathComponent) on Follow" }
         audioCache.totalCostLimit = 16 * 1024 * 1024
         displayStory()
     }
@@ -225,6 +244,10 @@ struct StudioLine: Identifiable, Equatable, Codable {
         guard next.validated else { return }
         pause()
         let pairChanged = next.source != preferences.source || next.target != preferences.target
+        if pairChanged || next.translator != preferences.translator || next.prepareNext != preferences.prepareNext {
+            predictor.clearHistory()
+            preparedHits = 0
+        }
         preferences = next
         defaults.set(try? JSONEncoder().encode(next), forKey: preferenceKey)
         showPreferences = false
@@ -313,9 +336,134 @@ struct StudioLine: Identifiable, Equatable, Codable {
         prepare(row, provided: manual, automatic: false)
     }
 
+    private let predictor = StudioPrediction()
+    private var gameTask: Task<Void, Never>?
+    private var loadedFiles: [StudioGameFile.Stamp] = []
+    private var forecast: Task<Translation, Error>?
+    private var forecastKey: CacheKey?
+    private var forecastMonitor: Task<Void, Never>?
+    private var futureVoice: (key: NSString, task: Task<Data, Error>)?
+    private var previousLine: String?
+    private var activeGame = ""
+    @Published private(set) var gameURL: URL?
+    @Published private(set) var gameStatus = "Learn from conversations you revisit"
+    @Published private(set) var lookAheadStatus = "Waiting for a conversation"
+    @Published private(set) var preparedHits = 0
+
+    func chooseGame(_ url: URL?) {
+        pause()
+        predictor.reset()
+        gameURL = url
+        if let url { defaults.set(url.path, forKey: "studio.selectedGame") }
+        else { defaults.removeObject(forKey: "studio.selectedGame") }
+        preparedHits = 0
+        if let url {
+            gameTask = Task { await refreshGame(url) }
+        } else {
+            gameStatus = "Learn from conversations you revisit"
+        }
+    }
+
+    private func refreshGame(_ file: URL) async {
+        guard !Task.isCancelled else { return }
+        let stamps = StudioGameFile.stamps(file)
+        if predictor.lineCount > 0, !stamps.isEmpty, stamps == loadedFiles { return }
+        loadedFiles = []
+        predictor.reset()
+        gameStatus = "Checking \(file.lastPathComponent)…"
+        do {
+            if file.pathExtension.lowercased() == "json" {
+                try await predictor.load(file)
+            } else {
+                let scenes = try await StudioGameFile.build(file)
+                defer { try? FileManager.default.removeItem(at: scenes.deletingLastPathComponent()) }
+                try Task.checkCancellation()
+                try await predictor.load(scenes)
+            }
+            guard !Task.isCancelled else { return }
+            loadedFiles = stamps
+            gameStatus = "\(predictor.game) · \(predictor.lineCount.formatted()) lines"
+        } catch {
+            guard !Task.isCancelled else { return }
+            gameStatus = error.localizedDescription
+        }
+    }
+
+    private func endForecast(keepAudio: Bool = false) {
+        forecast?.cancel()
+        forecast = nil
+        forecastKey = nil
+        forecastMonitor?.cancel()
+        forecastMonitor = nil
+        if !keepAudio {
+            futureVoice?.task.cancel()
+            futureVoice = nil
+        }
+    }
+
+    private func track(_ row: StudioEvent) -> (previous: String?, next: String?) {
+        let game = row.game.isEmpty ? (predictor.game.isEmpty ? feedURL.lastPathComponent : predictor.game) : row.game
+        if row.battle || game != activeGame {
+            previousLine = nil
+            activeGame = game
+            endForecast()
+        }
+        lookAheadStatus = row.battle ? "Off in battle" : "Waiting for a clear match"
+        guard preferences.prepareNext == true, !row.battle, preferences.translator.hosted,
+              row.translations[preferences.target]?.isEmpty != false else {
+            endForecast()
+            previousLine = nil
+            _ = predictor.observe(text: "", game: game, battle: true)
+            return (nil, nil)
+        }
+        let next = predictor.observe(text: row.text, game: game, battle: false)
+        let previous = previousLine
+        previousLine = row.text
+        return (previous, next)
+    }
+
+    private func anticipate(_ next: String?, after line: StudioLine, key: CacheKey, config: StudioPreferences) {
+        guard following, let next, next != line.original, !Task.isCancelled else { return }
+        let key = CacheKey(text: next, source: key.source, target: key.target, service: key.service,
+                           model: key.model, aligned: key.aligned, previous: key.aligned ? line.original : nil, game: key.game)
+        let voice = config.autoPlay && config.speech.hosted
+        // Leave enough room for the visible line's voice and the next real line.
+        guard requestCount + (voice ? 3 : 1) < config.requestLimit else {
+            lookAheadStatus = "Saving requests for live lines"
+            return
+        }
+        forecastKey = key
+        lookAheadStatus = "Preparing the next line…"
+        let work = Task { try await translate(key, config: config) }
+        forecast = work
+        forecastMonitor = Task {
+            do {
+                let result = try await work.value
+                guard !Task.isCancelled, forecastKey == key else { return }
+                lookAheadStatus = "Next line ready"
+                if voice {
+                    let language = config.study
+                    let token = soundKey(result.text, language, config)
+                    let task = Task { try await fetchVoice(result.text, language, config) }
+                    futureVoice = (token, task)
+                    _ = try await task.value
+                    guard !Task.isCancelled, forecastKey == key else { return }
+                    lookAheadStatus = "Next line and voice ready"
+                }
+            } catch {
+                guard !Task.isCancelled, forecastKey == key else { return }
+                lookAheadStatus = translationCache[key] == nil ? "Waiting for live dialogue" : "Next line ready"
+                endForecast()
+            }
+        }
+    }
+
     func chooseFeed(_ url: URL) {
         pause()
+        predictor.reset()
+        preparedHits = 0
         feedURL = url
+        if gameURL == nil { gameStatus = "Learn from conversations you revisit" }
         sessionLines = []
         display(nil)
         liveStatus = ""
@@ -329,7 +477,23 @@ struct StudioLine: Identifiable, Equatable, Codable {
         errorMessage = ""
         liveStatus = "Waiting for dialogue…"
         lastEvent = nil
+        let selection = gameTask
         followTask = Task { [weak self] in
+            if let self, self.preferences.prepareNext == true, self.preferences.translator.hosted {
+                let auto = self.gameURL == nil && self.preferences.useFullDexGame != false &&
+                    self.feedURL.standardizedFileURL == StudioFeed.defaultURL.standardizedFileURL
+                if let file = self.gameURL ?? (auto ? StudioGameFile.fullDexGame() : nil) {
+                    if let selection, !selection.isCancelled {
+                        await selection.value
+                        if !Task.isCancelled { self.gameTask = nil }
+                    } else {
+                        await self.refreshGame(file)
+                    }
+                } else if self.predictor.lineCount > 0 {
+                    self.predictor.reset()
+                    self.gameStatus = "Learn from conversations you revisit"
+                }
+            }
             var candidate: StudioEvent?
             var since = ContinuousClock.now
             while !Task.isCancelled {
@@ -341,16 +505,34 @@ struct StudioLine: Identifiable, Equatable, Codable {
                         since = .now
                         self.stopWork()
                         self.lastEvent = nil
+                        if let event {
+                            let gameChanged = !event.game.isEmpty && self.activeGame != event.game
+                            if gameChanged || event.battle || event.translations[self.preferences.target]?.isEmpty == false {
+                                self.endForecast()
+                                self.previousLine = nil
+                                _ = self.predictor.observe(text: "", game: self.activeGame, battle: true)
+                            } else if event.text != self.forecastKey?.text { self.endForecast() }
+                        } else if self.forecastKey != nil {
+                            // Keep a finished result through the blank between bubbles.
+                            // Do not start more paid work after a line closes.
+                            self.forecastMonitor?.cancel()
+                            self.forecast?.cancel()
+                            self.futureVoice?.task.cancel()
+                            self.futureVoice = nil
+                            if let key = self.forecastKey, self.translationCache[key] == nil { self.endForecast() }
+                        }
                         self.liveStatus = event == nil ? "Waiting for dialogue…" : "Reading…"
                     }
                     if let row = candidate, row != self.lastEvent,
                        ContinuousClock.now - since >= .seconds(self.preferences.settle) {
                         self.lastEvent = row
+                        let context = self.track(row)
                         if row.battle && self.preferences.skipBattles {
                             self.liveStatus = "Skipping battle dialogue"
                         } else {
                             self.liveStatus = "Following"
-                            self.prepare(row, provided: row.translations[self.preferences.target] ?? "", automatic: true)
+                            self.prepare(row, provided: row.translations[self.preferences.target] ?? "",
+                                         automatic: true, previous: context.previous, next: context.next)
                         }
                     }
                 } catch {
@@ -363,7 +545,7 @@ struct StudioLine: Identifiable, Equatable, Codable {
         }
     }
 
-    private func prepare(_ row: StudioEvent, provided: String, automatic: Bool) {
+    private func prepare(_ row: StudioEvent, provided: String, automatic: Bool, previous: String? = nil, next: String? = nil) {
         let text = row.text.trimmingCharacters(in: .whitespacesAndNewlines)
         let supplied = provided.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, text.count <= 2000, supplied.count <= 2000 else {
@@ -374,45 +556,45 @@ struct StudioLine: Identifiable, Equatable, Codable {
         let service = config.translator
         let model = config.model("translate", service)
         let aligned = (config.phraseMatches ?? true) && !row.battle
-        let key = CacheKey(text: text, source: config.source, target: config.target, service: service, model: model, aligned: aligned)
+        let key = CacheKey(text: text, source: config.source, target: config.target, service: service, model: model,
+                           aligned: aligned, previous: aligned ? previous : nil, game: automatic ? activeGame : "")
         let line = StudioLine(original: text, translation: supplied, source: config.source, target: config.target,
                               speaker: row.speaker, names: row.names, english: row.translations["en"], phrases: row.phrases)
+        let expected = key == forecastKey && supplied.isEmpty
+        let pending = expected ? forecast : nil
+        if expected { forecast = nil } // Transfer ownership to the visible line.
+        endForecast(keepAudio: expected)
         display(line)
+        func finish(_ result: Translation) {
+            accept(result.applying(to: line), automatic: automatic)
+            if automatic { anticipate(next, after: line, key: key, config: config) }
+        }
         if !supplied.isEmpty {
             accept(line, automatic: automatic)
         } else if service == .manual {
             if automatic { remember(line) }
-            else {
-                errorMessage = "Fill in the translation or choose a translation service in Settings."
-            }
+            else { errorMessage = "Fill in the translation or choose a translation service in Settings." }
         } else if let cached = translationCache[key] {
-            accept(cached.applying(to: line), automatic: automatic)
+            if expected {
+                preparedHits += 1
+                lookAheadStatus = "Used the prepared line"
+            }
+            finish(cached)
         } else {
             translating = true
             translationTask = Task {
-                guard !Task.isCancelled, current?.id == line.id else { return }
                 defer { if !Task.isCancelled { translating = false } }
                 do {
-                    let credential = try credentialForCall(service)
                     let result: Translation
-                    if aligned {
-                        let response = try await StudioProviders.translateAligned(text: text, from: config.original.translationName,
-                            to: config.study.translationName, provider: service.rawValue, key: credential, model: model)
-                        var groups = [config.source: response.originalGroups, config.target: response.targetGroups]
-                        if config.source != "en", config.target != "en" { groups["en"] = response.englishGroups }
-                        result = Translation(text: response.translation, english: response.english, phrases: groups)
+                    if let pending {
+                        result = try await withTaskCancellationHandler {
+                            try await pending.value
+                        } onCancel: { pending.cancel() }
                     } else {
-                        let value = try await StudioProviders.translate(text: text, from: config.original.translationName,
-                            to: config.study.translationName, provider: service.rawValue, key: credential, model: model)
-                        result = Translation(text: value)
+                        result = try await translate(key, config: config)
                     }
                     guard !Task.isCancelled, current?.id == line.id else { return }
-                    guard !result.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, result.text.count <= 4000 else {
-                        throw StudioIssue("The translation was empty or too long. Try a shorter line.")
-                    }
-                    if translationCache.count >= 250 { translationCache.removeAll(keepingCapacity: true) }
-                    translationCache[key] = result
-                    accept(result.applying(to: line), automatic: automatic)
+                    finish(result)
                 } catch {
                     guard !Task.isCancelled else { return }
                     if automatic { pause() }
@@ -420,6 +602,49 @@ struct StudioLine: Identifiable, Equatable, Codable {
                 }
             }
         }
+    }
+
+    private func translate(_ key: CacheKey, config: StudioPreferences) async throws -> Translation {
+        try Task.checkCancellation()
+        if let result = translationCache[key] { return result }
+        let credential = try credentialForCall(key.service)
+        let result: Translation
+        if key.aligned {
+            let response = try await StudioProviders.translateAligned(text: key.text, from: config.original.translationName,
+                to: config.study.translationName, provider: key.service.rawValue, key: credential, model: key.model,
+                previous: key.previous)
+            var groups = [config.source: response.originalGroups, config.target: response.targetGroups]
+            if config.source != "en", config.target != "en" { groups["en"] = response.englishGroups }
+            result = Translation(text: response.translation, english: response.english, phrases: groups)
+        } else {
+            let value = try await StudioProviders.translate(text: key.text, from: config.original.translationName,
+                to: config.study.translationName, provider: key.service.rawValue, key: credential, model: key.model)
+            result = Translation(text: value)
+        }
+        try Task.checkCancellation()
+        guard !result.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, result.text.count <= 4000 else {
+            throw StudioIssue("The translation was empty or too long. Try a shorter line.")
+        }
+        if translationCache.count >= 250 { translationCache.removeAll(keepingCapacity: true) }
+        translationCache[key] = result
+        return result
+    }
+
+    private func soundKey(_ text: String, _ language: StudioLanguage, _ config: StudioPreferences) -> NSString {
+        [config.speech.rawValue, config.region, config.model("speak", config.speech), language.id, config.voiceID(language.id), text]
+            .map { "\($0.utf8.count):\($0)" }.joined() as NSString
+    }
+
+    private func fetchVoice(_ text: String, _ language: StudioLanguage, _ config: StudioPreferences) async throws -> Data {
+        try Task.checkCancellation()
+        let token = soundKey(text, language, config)
+        if let cached = audioCache.object(forKey: token) { return cached as Data }
+        let credential = try credentialForCall(config.speech)
+        let bytes = try await StudioProviders.synthesize(text: text, locale: language.locale, provider: config.speech.rawValue,
+            key: credential, model: config.model("speak", config.speech), voice: config.voiceID(language.id), region: config.region)
+        try Task.checkCancellation()
+        audioCache.setObject(bytes as NSData, forKey: token, cost: bytes.count)
+        return bytes
     }
 
     private func remember(_ line: StudioLine) {
@@ -452,7 +677,7 @@ struct StudioLine: Identifiable, Equatable, Codable {
         guard requestCount < preferences.requestLimit else {
             throw StudioIssue("You’ve reached this session’s request limit. Raise it in Settings or reopen Studio.")
         }
-        let key = try StudioKeys.read(provider)
+        let key = try credential(provider)
         requestCount += 1
         return key
     }
@@ -475,7 +700,8 @@ struct StudioLine: Identifiable, Equatable, Codable {
         let levels = config.voice(language.id)
         let speed = max(0.5, levels.speed * (slowly ? 0.75 : 1))
         let service = config.speech
-        let model = config.model("speak", service)
+        let prepared = futureVoice?.key == soundKey(text, language, config) ? futureVoice?.task : nil
+        if prepared != nil { futureVoice = nil }
         playing = true
         errorMessage = ""
         soundTask = Task {
@@ -488,18 +714,15 @@ struct StudioLine: Identifiable, Equatable, Codable {
                 if service == .system {
                     try audio.say(text, locale: language.locale, voice: voice, rate: speed, volume: levels.volume, finished: finished)
                 } else {
-                    let cacheKey = [service.rawValue, config.region, model, language.id, voice, text]
-                        .map { "\($0.utf8.count):\($0)" }.joined() as NSString
                     let bytes: Data
-                    if let cached = audioCache.object(forKey: cacheKey) {
-                        bytes = cached as Data
+                    if let prepared {
+                        bytes = try await withTaskCancellationHandler {
+                            try await prepared.value
+                        } onCancel: { prepared.cancel() }
                     } else {
-                        let credential = try credentialForCall(service)
-                        bytes = try await StudioProviders.synthesize(text: text, locale: language.locale,
-                            provider: service.rawValue, key: credential, model: model, voice: voice, region: config.region)
-                        guard !Task.isCancelled else { return }
-                        audioCache.setObject(bytes as NSData, forKey: cacheKey, cost: bytes.count)
+                        bytes = try await fetchVoice(text, language, config)
                     }
+                    try Task.checkCancellation()
                     try audio.play(bytes, rate: speed, volume: levels.volume, finished: finished)
                 }
             } catch {
@@ -537,7 +760,7 @@ struct StudioLine: Identifiable, Equatable, Codable {
             guard !Task.isCancelled, current?.id == line.id else { return }
             do {
                 guard requestCount < preferences.requestLimit else { throw StudioIssue("Raise the request limit in Settings before recording.") }
-                _ = try StudioKeys.read(preferences.recognition)
+                _ = try credential(preferences.recognition)
                 let permitted = await AVCaptureDevice.requestAccess(for: .audio)
                 guard !Task.isCancelled else { return }
                 guard permitted else { throw StudioIssue("Allow microphone access in System Settings → Privacy & Security → Microphone.") }
@@ -600,6 +823,12 @@ struct StudioLine: Identifiable, Equatable, Codable {
     }
 
     func pause() {
+        gameTask?.cancel()
+        gameTask = nil
+        endForecast()
+        previousLine = nil
+        lookAheadStatus = "Waiting for a conversation"
+        _ = predictor.observe(text: "", game: activeGame, battle: true)
         followTask?.cancel()
         followTask = nil
         following = false

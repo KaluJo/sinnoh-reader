@@ -18,6 +18,18 @@ The same phrase carries the same color across languages. Try the third line in *
 
 Your practice language comes first. When you use two languages other than English, an English meaning appears in the middle if available. Hide it in the three-dot menu. Use the arrows to review earlier lines, then click **Follow game** to catch up. Typing an answer or reviewing a line pauses the reader. Your game keeps running.
 
+## Hear the next line sooner
+
+A detective tells you to forget his name. One bubble later, he realizes he never gave it to you. Watch the bottom of the reader change from **Next line and voice ready** to **1 used** as he catches his mistake.
+
+<img src="docs/next-line.gif" width="305" alt="The live reader prepares the next Swedish line, then displays it when the detective continues.">
+
+This is the Reader portion of a German Platinum replay. The game supplied the original, Anthropic translated it and ElevenLabs read the Swedish. The reader stayed on the current line until the game moved on.
+
+In **Settings → Live dialogue**, turn on **Prepare the next line early**. Studio can learn a conversation as you replay it or look up the next line in a local scene list. You need an online translator to prepare translations. Turn on automatic playback to prepare the voice too. A wrong guess can still cost you a request. The feature starts off.
+
+**Game coverage** · I tested this with German Platinum and an existing local dialogue export. Studio also recognizes Black, White and their sequels from game files. For those games you still need a source for the current bubble. For first-time predictions, supply readable scenes too. [See what works with each game and how to connect it](docs/connecting.md#prepare-the-next-line).
+
 ## Try it in a minute
 
 You need a Mac running macOS 14 or later and Swift 5.10 or later. Apple’s Command Line Tools include Swift. If you need them, run `xcode-select --install` in Terminal and finish the installer first.
@@ -73,7 +85,7 @@ The app is written in Swift with SwiftUI and AppKit. The example dialogue writer
 ./build.command --build-only
 ```
 
-The checks exercise all 156 practice lines, live dialogue, saved settings, scoring, screen selection limits and all six service integrations with simulated replies. They run without a game, microphone or service key.
+The checks cover game identification, dialogue prediction, canceled requests, all 156 practice lines, live dialogue, saved settings, scoring, screen selection limits and all six service integrations with simulated replies. They run without a game, microphone or service key.
 
 To add a language, start with [StudioLanguages.swift](Sources/Studio/StudioLanguages.swift). Supply its translations for the six story turns, language code, speech locale (i.e., the language and region used for audio, e.g., `ko-KR`) and default voice. For a new service, see [StudioProviders.swift](Sources/Studio/StudioProviders.swift) and [the offline service checks](Tests/ProviderChecks.swift). For a new game, you can start with [the dialogue writer](examples/feed.py) without changing the Mac app.
 

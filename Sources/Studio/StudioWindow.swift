@@ -39,9 +39,10 @@ import SwiftUI
     }
     var isKey: Bool { window?.isKeyWindow == true || window?.attachedSheet?.isKeyWindow == true }
 
-    func show(initial: StudioPreferences = StudioPreferences()) {
+    func show(initial: StudioPreferences = StudioPreferences(),
+              credential: @escaping (StudioService) throws -> String = StudioKeys.read) {
         if window == nil {
-            let state = StudioSession(initial: initial)
+            let state = StudioSession(initial: initial, credential: credential)
             session = state
             state.onLayout = { [weak self] enabled in self?.resize(enabled) }
             let frame = NSRect(x: 0, y: 0, width: 946, height: 734)

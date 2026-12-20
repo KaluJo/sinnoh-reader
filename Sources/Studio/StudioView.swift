@@ -243,6 +243,21 @@ struct StudioView: View {
             }
             Text((session.feedURL.path as NSString).abbreviatingWithTildeInPath).lineLimit(1).truncationMode(.middle).font(.caption)
                 .foregroundStyle(Color.quiet).help(session.feedURL.path)
+            HStack {
+                Button("Choose game or scenes…") {
+                    session.pause()
+                    let chooser = NSOpenPanel()
+                    chooser.message = "Choose your game file or a list of scenes. Studio reads the file on this Mac."
+                    chooser.allowsMultipleSelection = false
+                    if chooser.runModal() == .OK, let url = chooser.url { session.chooseGame(url) }
+                }
+                Text(session.gameStatus).font(.caption).lineLimit(2).foregroundStyle(Color.quiet)
+                Spacer()
+                if session.gameURL != nil { Button("Forget") { session.chooseGame(nil) } }
+            }
+            if session.preferences.prepareNext == true {
+                Label(session.lookAheadStatus, systemImage: "forward.end").font(.callout)
+            }
             let p = session.preferences
             if p.translator.hosted {
                 Text("While following, untranslated lines go to \(p.translator.title)." +

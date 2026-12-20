@@ -18,3 +18,17 @@ GameDialogue.json
 __pycache__/
 *.xcuserstate
 xcuserdata/
+
+# Keep private game inputs and generated scene lists local.
+*.gb
+*.gbc
+*.gba
+*.3ds
+*.xci
+*.iso
+*.state*
+*.scenes.json
+*.dialogue.txt
+*.dialogue.tsv
+*.private.json
+GameScriptIndex.json

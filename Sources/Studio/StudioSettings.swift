@@ -183,6 +183,7 @@ struct StudioSettings: View {
             Button("Remove key", role: .destructive) {
                 do {
                     try StudioKeys.remove(account)
+                    session.updateCredential(account, value: nil)
                     key = ""
                     refreshAccount()
                     keyStatus = "Removed from Keychain."
@@ -205,6 +206,7 @@ struct StudioSettings: View {
     private func saveKey() {
         do {
             try StudioKeys.save(key, for: account)
+            session.updateCredential(account, value: key)
             key = ""
             refreshAccount()
             keyStatus = "Saved. Choose where to use this key under Services."
@@ -215,6 +217,14 @@ struct StudioSettings: View {
         Section("While following the game") {
             Toggle("Skip battles", isOn: $config.skipBattles)
             Toggle("Read each new translation aloud", isOn: $config.autoPlay)
+            Toggle("Prepare the next line early", isOn: Binding(
+                get: { config.prepareNext ?? false }, set: { config.prepareNext = $0 }))
+            if config.prepareNext == true {
+                Toggle("Use the current FullDex game when no file is selected", isOn: Binding(
+                    get: { config.useFullDexGame ?? true }, set: { config.useFullDexGame = $0 }))
+            }
+            Text("Studio can send one likely next line and the preceding line to your translator. With automatic playback, it can also request the voice clip. You pay for requests even if the story takes another turn.")
+                .font(.caption).foregroundStyle(.secondary)
             LabeledContent("Wait for a line to stay visible") {
                 Slider(value: $config.settle, in: 0...5, step: 0.1).frame(width: 140).accessibilityLabel("Wait time")
                 Text(String(format: "%.1f s", config.settle)).monospacedDigit()

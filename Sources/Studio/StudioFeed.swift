@@ -4,6 +4,7 @@ import Foundation
 
 struct StudioEvent: Equatable {
     let id: String
+    let game: String
     let text: String
     let speaker: String
     let names: [String]
@@ -12,8 +13,9 @@ struct StudioEvent: Equatable {
     var phrases: [String: [String]] = [:]
 
     init(id: String, text: String, speaker: String, names: [String], battle: Bool,
-         translations: [String: String] = [:], phrases: [String: [String]] = [:]) {
+         translations: [String: String] = [:], phrases: [String: [String]] = [:], game: String = "") {
         self.id = id
+        self.game = game
         self.text = text
         self.speaker = speaker
         self.names = names
@@ -56,6 +58,7 @@ struct StudioFeed {
 
         // FullDex supplies a session and a sequence number instead of a line ID.
         let session: String?
+        let game: String?
         let sequence: Int?
         let pid: Int32?
         let inBattle: Bool?
@@ -107,6 +110,10 @@ struct StudioFeed {
             }
             id = "fulldex:\(pid):\(snapshot.session ?? ""):\(sequence)"
         }
+        let game = snapshot.game?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard game.utf8.count <= 1_024, !game.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else {
+            throw FeedError.malformed
+        }
         let names = (snapshot.names ?? []).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
         let speaker = snapshot.speaker?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         guard speaker.count <= 80, names.count <= 32, names.allSatisfy({ $0.count <= 80 }) else {
@@ -127,6 +134,6 @@ struct StudioFeed {
         }
         return StudioEvent(id: id, text: text, speaker: speaker, names: names.filter { !$0.isEmpty },
                            battle: snapshot.inBattle ?? snapshot.battle ?? false, translations: translations,
-                           phrases: phrases)
+                           phrases: phrases, game: game)
     }
 }

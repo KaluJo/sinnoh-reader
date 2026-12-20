@@ -42,6 +42,7 @@ private final class ProviderStub: URLProtocol {
         if text == "No line" { return #"{"translation":"","english":"Missing"}"# }
         if text == "Markup" { return #"{"translation":"<tag>Hi</tag>","english":"Hi"}"# }
         if text == "No English" { return #"{"translation":"おはよう。"}"# }
+        if text == "Hi Hi fox" { return #"{"translation":"やあ狐","english":"Hello fox","originalGroups":["Hi","fox"],"targetGroups":["やあ","狐"],"englishGroups":["Hello","fox"]}"# }
         if text == "Overlap" { return #"{"translation":"朝ですよ","english":"Morning","originalGroups":["Over","Overlap"],"targetGroups":["朝","ですよ"],"englishGroups":["Morn","ing"]}"# }
         if text == "Hi Hi" { return #"{"translation":"やあ","english":"Hello","originalGroups":["Hi"],"targetGroups":["やあ"],"englishGroups":["Hello"]}"# }
         if text == "Extra" { return #"{"translation":"猫","english":"Cat","originalGroups":["Extra"],"targetGroups":["猫"],"englishGroups":["Dog"]}"# }
@@ -220,6 +221,8 @@ private final class ProviderStub: URLProtocol {
             for bad in ["Bad format", "No line", "Markup", "No English"] {
                 await mustFail { _ = try await groups(bad) }
             }
+            let retained = try await groups("Hi Hi fox")
+            precondition(retained.originalGroups == ["fox"] && retained.targetGroups == ["狐"] && retained.englishGroups == ["fox"])
             for ambiguous in ["Overlap", "Hi Hi", "Extra", "abcdefg"] {
                 let line = try await groups(ambiguous)
                 precondition(!line.translation.isEmpty && !line.english.isEmpty)

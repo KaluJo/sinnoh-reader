@@ -60,6 +60,8 @@ struct StudioPreferences: Codable, Equatable {
     var autoPlay = false
     var skipBattles = true
     var phraseMatches: Bool?
+    var prepareNext: Bool?
+    var useFullDexGame: Bool?
     var threshold = 90
     var settle = 0.6
     var requestLimit = 30

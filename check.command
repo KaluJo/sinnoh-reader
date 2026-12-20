@@ -15,5 +15,8 @@ run_checks Phrase Sources/Studio/StudioLanguages.swift Sources/Studio/StudioPhra
 run_checks Provider Sources/Studio/StudioProviders.swift
 run_checks Feed Sources/Studio/StudioFeed.swift
 run_checks Capture Sources/Studio/StudioProviders.swift Sources/Studio/StudioCapture.swift
+run_checks Prediction Sources/Studio/StudioPrediction.swift
+python3 -B Tests/index_game_test.py
+run_checks LookAhead Sources/Studio/*.swift
 run_checks Session Sources/Studio/*.swift
 run_checks Play Sources/Studio/*.swift

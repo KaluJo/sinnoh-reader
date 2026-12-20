@@ -51,6 +51,10 @@ Create a project key with permission to transcribe audio or supply `DEEPGRAM_API
 
 When you choose **Read screen area…**, Studio shows a preview. Clicking **Send to** sends that selection to OpenAI or Gemini for a single request. Read the result before you translate it. [Choose the dialogue area](connecting.md#read-a-bubble-from-an-unmodified-emulator)
 
+**Prepare the next line early** starts off. With it on, the translator may receive one likely next line before it appears. When phrase colors are on, the previous line can go along to clarify the meaning. Automatic playback with an online voice can send the predicted translation to your speech service. Even unused requests count. **Pause** cancels pending work, but your provider may already have received it.
+
+Studio reads the selected game or scene list on this Mac. It sends only dialogue for these requests. It keeps the path to the selected file until you click **Forget**. A successful key lookup lasts for the open Studio window. Replacing or removing a key in Studio updates it immediately. If you change one in Keychain Access, close and reopen the window.
+
 Your translation service receives the dialogue and language instructions. A hosted voice receives the text you play. Your transcription service receives your recorded clip and a language hint. Studio sends each request directly to the selected service. That service’s retention and billing settings apply. OpenAI text and voice requests set `store` to `false`. Other retention rules can still apply, including rules for abuse monitoring. [OpenAI data controls](https://developers.openai.com/api/docs/guides/your-data)
 
 Keep keys out of game files, screenshots and project files. If a key leaks, revoke it in the provider’s account and save a replacement in Studio.

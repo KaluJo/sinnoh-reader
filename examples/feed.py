@@ -51,9 +51,11 @@ DEMO = (
 )
 
 
-def publish(output, text, speaker="", names=(), battle=False, translations=None, phrases=None):
+def publish(output, text, speaker="", names=(), battle=False, translations=None, phrases=None, game=""):
     """Replace a snapshot in one step so the reader always sees valid JSON."""
     text = " ".join(text.split())
+    if len(game.encode()) > 1024 or not (game or " ").isprintable():
+        raise ValueError("Give the game a short name on one line.")
     if len(text) > 2_000:
         raise ValueError("Split the dialogue into lines of up to 2,000 characters.")
     if len(speaker) > 80 or len(names) > 32 or any(len(name) > 80 for name in names):
@@ -72,6 +74,7 @@ def publish(output, text, speaker="", names=(), battle=False, translations=None,
     event = {
         "version": 1,
         "writer": WRITER,
+        "game": game,
         "id": uuid.uuid4().hex,
         "active": bool(text),
         "speaker": speaker,
@@ -152,6 +155,7 @@ def main():
     mode.add_argument("--watch-clipboard", action="store_true", help="Opt in to following new copied text on macOS.")
     mode.add_argument("--clear", action="store_true", help="Mark the current bubble as closed.")
     parser.add_argument("--output", type=Path, default=DEFAULT, help="Destination file for this example.")
+    parser.add_argument("--game", default="", help="Game filename for matching scenes, such as Ferry.nds.")
     parser.add_argument("--speaker", default="", help="Name to display above the dialogue.")
     parser.add_argument("--name", action="append", default=[], help="An optional name in the line. Repeat as needed.")
     parser.add_argument("--battle", action="store_true", help="Mark this line as battle dialogue.")
@@ -172,7 +176,7 @@ def main():
     print(f"Dialogue file: {output}", flush=True)
 
     def send(text):
-        publish(output, text, args.speaker, args.name, args.battle, translations)
+        publish(output, text, args.speaker, args.name, args.battle, translations, game=args.game)
 
     try:
         if args.demo:
@@ -186,7 +190,7 @@ def main():
                 localized = {code: line for code, (line, _) in lines.items() if code != args.demo_source}
                 phrases = {code: parts for code, (_, parts) in lines.items()}
                 names = ["Pia", "ピア", "피아"] if "Pia" in lines["de"][0] else []
-                publish(output, text, speaker, names, translations=localized, phrases=phrases)
+                publish(output, text, speaker, names, translations=localized, phrases=phrases, game=args.game)
                 print(f"{speaker}: {text}", flush=True)
         elif args.watch_clipboard:
             watch_clipboard(output, send)
