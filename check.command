@@ -17,6 +17,8 @@ run_checks Feed Sources/Studio/StudioFeed.swift
 run_checks Capture Sources/Studio/StudioProviders.swift Sources/Studio/StudioCapture.swift
 run_checks Prediction Sources/Studio/StudioPrediction.swift
 python3 -B Tests/index_game_test.py
+python3 -B Tests/feed_privacy_test.py
+python3 -B Tests/release_check.py
 run_checks LookAhead Sources/Studio/*.swift
 run_checks Session Sources/Studio/*.swift
 run_checks Play Sources/Studio/*.swift

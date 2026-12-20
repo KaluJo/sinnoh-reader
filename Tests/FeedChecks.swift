@@ -88,9 +88,14 @@ struct FeedChecks {
         let cleared = try publish(["--clear"])
         precondition(cleared == nil)
         let demo = try publish(["--demo", "--interval", "0.1"])
-        precondition(demo?.text == "Wir können durch den Obstgarten abkürzen.")
-        precondition(demo?.translations.count == 5 && demo?.translations["en"] != nil)
-        precondition(demo?.phrases.count == 6 && demo?.phrases["ja"]?.first == "")
+        precondition(demo?.text == "We can take the shortcut through the orchard.")
+        precondition(demo?.translations.count == 7 && demo?.translations["en"] == nil)
+        precondition(demo?.translations["ja"] == "果樹園を抜ければ近道だよ。")
+        precondition(demo?.translations["zh-Hans"] == "我们可以穿过果园抄近路。")
+        precondition(demo?.phrases.count == 8 && demo?.phrases["ja"]?.first == "")
+        let german = try publish(["--demo", "--demo-source", "de", "--interval", "0.1"])
+        precondition(german?.text == "Wir können durch den Obstgarten abkürzen.")
+        precondition(german?.translations["en"] == demo?.text)
         print("Passed live dialogue, multilingual phrase matching, and FullDex checks.")
     }
 }

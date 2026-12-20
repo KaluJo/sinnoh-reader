@@ -1,6 +1,33 @@
 import Darwin
 import Foundation
 
+/// One check for live text, manual input, predictions and voice requests.
+/// This is a backstop for obvious credentials, not a guarantee of privacy.
+enum StudioInputPrivacy {
+    static let warning = "This looks like a password or service key. Remove it before continuing."
+    // Mirror examples/feed.py. Match decoded strings so JSON escapes cannot
+    // disguise a key. The normalized text is never displayed or transmitted.
+    private static let sensitive = try! NSRegularExpression(pattern: [
+        #"-----BEGIN [^\r\n]*PRIVATE KEY"#,
+        #"(?<![a-z0-9])(?:sk[-_]|gh[pousr]_|github_pat_|AKIA|ASIA|AIza|xox[baprs]-|hf_)[a-z0-9_-]{12,}"#,
+        #"\bbearer\s+\S{12,}|://[^/\s:@]+:[^/\s@]+@"#,
+        #"(?:api[-_ ]?key|password|passwd|token|client[-_ ]?secret|authorization|(?:secret|private|subscription)[-_ ]?key)["']?\s*[:=]"#,
+        #"\beyJ[a-z0-9_-]{8,}\.[a-z0-9_-]{8,}\.[a-z0-9_-]{8,}"#,
+        #"[a-f0-9]{32,}"#,
+        #"(?<![a-z0-9_-])(?=[a-z0-9_-]*[0-9])[a-z0-9_-]{40,}(?![a-z0-9_-])"#
+    ].joined(separator: "|"), options: .caseInsensitive)
+
+    static func looksPrivate(_ value: String) -> Bool {
+        guard !value.isEmpty else { return false }
+        let normalized = value.precomposedStringWithCompatibilityMapping
+        let clean = normalized.unicodeScalars.filter {
+            !(0x200B...0x200F).contains($0.value) && $0.value != 0x2060 && $0.value != 0xFEFF
+        }
+        let text = String(clean)
+        return sensitive.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
+    }
+}
+
 /// A prediction is a verbatim line from the same game, never a generated guess.
 @MainActor
 final class StudioPrediction {
@@ -128,14 +155,13 @@ private struct PredictionLine: Sendable {
     ]
 
     // Keep unresolved script variables out of both the index and learned history.
-    private static let sensitive = #/(?i)-----BEGIN [^\r\n]*PRIVATE KEY|\b(?:sk-|ghp_|github_pat_|AKIA|AIza)[A-Za-z0-9_-]{15,}|\bbearer\s+\S{12,}|(?:api[-_ ]?key|password|access[-_ ]?token|client[-_ ]?secret)["']?\s*[:=]/#
     private static let template = #/[{}\[\]<>\\|*�⟨⟩]|_{2,}|%[\d@A-Za-z_]|\$[\w]+|[▶▷►▸▼▲]/#
     private static let battlePrompt = #/^(?:what will .+ do|was soll .+ tun|.+ used .+|.+ setzt .+ ein|.+ reached lv \d+|.+ erreicht level \d+|.+ (?:gained|erhält) \d+ (?:exp|ep).*)$/#
 
     init?(_ raw: String) {
         guard raw.utf8.count <= 16_000, raw.count <= 2_000 else { return nil }
         let text = raw.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        guard !text.isEmpty, !text.contains(Self.template), !text.contains(Self.sensitive),
+        guard !text.isEmpty, !text.contains(Self.template), !StudioInputPrivacy.looksPrivate(text),
               !text.unicodeScalars.contains(where: {
                   [.control, .privateUse, .surrogate, .unassigned].contains($0.properties.generalCategory)
               }) else { return nil }

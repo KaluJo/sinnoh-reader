@@ -1,30 +1,32 @@
 # Sinnoh Studio
 
-This started as a way to practice Swedish while playing Pokémon Platinum. The speech recognizer kept asking me to repeat my trainer’s name, even when I’d gotten the rest of the sentence right. That’s why you can tell Studio which names to skip.
+Practice Japanese, Mandarin or Korean as you play. Sinnoh Studio puts the line you’re learning above its English meaning. Click a phrase to hear it, hide the line, then try saying it back.
 
-Sinnoh Studio is an open-source Mac companion for learning languages with game dialogue. Bring a line from a game you play, listen to it in another language, hide it and try saying it back. Studio marks the parts to try again. Save the lines you want to remember.
+Start with a short story on your Mac. You can try it without a game, account, microphone or internet connection. When you’re ready, bring your own dialogue and pick any two of 26 language options.
 
 ## Keep the game in view
 
 Click **Play view** or press **Shift-Command-P**. The reader fits along the right edge of your screen. You can move it, resize it or unpin it. Switch back to **Studio** whenever you need the full workspace.
 
-The same phrase carries the same color across languages. Try the third line in **Trail story**. Look for the fox in Swedish, Japanese and Korean. Click the colored phrase to hear it and see its matches. Click **Slower** to hear it again.
+A fox just ran off with your sandwich. On line three of **Trail story**, look for the teal phrase. Follow it from キツネが, 一只狐狸 or 여우가 to *a fox*. The words can change places and keep their color.
 
 <p>
-  <img src="docs/play-sv.png" width="31%" alt="Swedish Play view with En räv in teal above the matching English and German phrases.">
-  <img src="docs/play-ja.png" width="31%" alt="Japanese Play view with キツネが in teal. The blue word for sandwich comes before the orange verb.">
-  <img src="docs/play-ko.png" width="31%" alt="Korean Play view with 여우가 in teal and the same English and German meanings underneath.">
+  <img src="docs/play-ja.png" width="31%" alt="Japanese above English. キツネが and a fox share the same teal background.">
+  <img src="docs/play-zh-Hans.png" width="31%" alt="Mandarin above English. 一只狐狸 and a fox share the same teal background.">
+  <img src="docs/play-ko.png" width="31%" alt="Korean above English. 여우가 and a fox share the same teal background.">
 </p>
 
 Your practice language comes first. When you use two languages other than English, an English meaning appears in the middle if available. Hide it in the three-dot menu. Use the arrows to review earlier lines, then click **Follow game** to catch up. Typing an answer or reviewing a line pauses the reader. Your game keeps running.
 
+## Try the ferry scene
+
+Can you read the map before the boat leaves? Watch Studio follow four English lines, then hide the last Japanese line for a recall test.
+
+<img src="docs/ferry.gif" width="305" alt="The ferry scene advances one line at a time. Studio hides the Japanese shortcut through the orchard, then marks the typed answer correct.">
+
+[Play the ferry scene](docs/connecting.md#try-a-scene-without-a-game) with the included translations. You can also start in Japanese or Chinese and practice English.
+
 ## Hear the next line sooner
-
-A detective tells you to forget his name. One bubble later, he realizes he never gave it to you. Watch the bottom of the reader change from **Next line and voice ready** to **1 used** as he catches his mistake.
-
-<img src="docs/next-line.gif" width="305" alt="The live reader prepares the next Swedish line, then displays it when the detective continues.">
-
-This is the Reader portion of a German Platinum replay. The game supplied the original, Anthropic translated it and ElevenLabs read the Swedish. The reader stayed on the current line until the game moved on.
 
 In **Settings → Live dialogue**, turn on **Prepare the next line early**. Studio can learn a conversation as you replay it or look up the next line in a local scene list. You need an online translator to prepare translations. Turn on automatic playback to prepare the voice too. A wrong guess can still cost you a request. The feature starts off.
 
@@ -55,7 +57,9 @@ Start with **Trail story**. The fox, the missing sandwich and all six lines are 
 
 Play view can match phrases from translations your game supplies or from a translation service. Your service can return the translation, English meaning and matching phrases together. Longer replies can cost more. Turn matching off in **Settings → Services**. You can also skip battle dialogue and set how long a bubble must stay visible in **Settings → Live dialogue**.
 
-The game runs separately. Supply your own game and emulator. This repository contains the learning companion, its original practice material and the tools for bringing dialogue into it. Pokémon is a trademark of its respective owners. This independent project has no affiliation with Nintendo, Game Freak or The Pokémon Company.
+Studio runs separately from your game. This download includes Studio, two original practice scenes and tools for reading dialogue you provide. It contains no games, game scripts, recordings, emulators or service accounts. Use only material you have permission to use and share.
+
+This independent project has no affiliation with Nintendo, Game Freak or The Pokémon Company. Game titles identify compatible software. Their owners retain their trademarks and rights to the games. The [MIT license](LICENSE) covers Studio’s own code and documentation. It grants no rights to third-party games, voices or music. [What you can share](CONTRIBUTING.md)
 
 ## Make it yours
 
@@ -74,18 +78,20 @@ Arabic, Brazilian Portuguese, Chinese (Simplified or Traditional), Danish, Dutch
 
 Studio starts with manual translation, Mac voices and typed practice. You decide when to follow a file or send a screen selection. Hosted services charge your own account according to your plan. Studio starts with a limit of 30 service requests per window session. Change it under **Settings → Live dialogue**. A request can cost different amounts depending on the service and the length of the line.
 
+The optional clipboard helper asks before sharing each copy. Press Return to skip it. Studio looks for common passwords and service keys in text, but it can miss them. Review each selection before sending, especially images and audio. [Report a privacy issue privately](SECURITY.md).
+
 Saved lines stay in your Mac’s preferences. Recent live lines and voice playback are kept in memory while the window is open. Studio deletes its temporary microphone file after reading or canceling it. Your speech service receives audio on **Send** or after 55 seconds of recording. Click **Cancel** before then to discard the take. [Details on the data each service receives](docs/providers.md#what-leaves-your-mac)
 
 ## Build on it
 
-The app is written in Swift with SwiftUI and AppKit. The example dialogue writer uses Python 3.8 or later. Both use only the libraries that come with their respective toolchains.
+To run all the checks, install Python 3.8 or later alongside Apple’s developer tools. The app and examples use the libraries included with those tools.
 
 ```sh
 ./check.command
 ./build.command --build-only
 ```
 
-The checks cover game identification, dialogue prediction, canceled requests, all 156 practice lines, live dialogue, saved settings, scoring, screen selection limits and all six service integrations with simulated replies. They run without a game, microphone or service key.
+The checks cover clipboard consent, the files selected for release, game identification, dialogue prediction, canceled requests, all 156 practice lines, live dialogue, saved settings, scoring, screen selection limits and all six service integrations with simulated replies. They run without a game, microphone or service key.
 
 To add a language, start with [StudioLanguages.swift](Sources/Studio/StudioLanguages.swift). Supply its translations for the six story turns, language code, speech locale (i.e., the language and region used for audio, e.g., `ko-KR`) and default voice. For a new service, see [StudioProviders.swift](Sources/Studio/StudioProviders.swift) and [the offline service checks](Tests/ProviderChecks.swift). For a new game, you can start with [the dialogue writer](examples/feed.py) without changing the Mac app.
 

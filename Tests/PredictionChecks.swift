@@ -4,6 +4,18 @@ import Foundation
 struct PredictionChecks {
     static func main() async throws {
         let predictor = StudioPrediction()
+        for value in ["OPENAI_API_KEY = sample", "password: hidden", "access_token=example",
+                      "https://guest:" + "sample@example.invalid", "private_key=sample",
+                      "sk_" + String(repeating: "X", count: 20), String(repeating: "ad12", count: 8),
+                      "ＡＰＩ＿ＫＥＹ： hidden", "api\u{200B}_key: hidden", "Authorization: private",
+                      "ghp_" + String(repeating: "X", count: 20)] {
+            precondition(StudioInputPrivacy.looksPrivate(value))
+        }
+        for text in ["Did you find the key?", "A password is required.", "鍵はどこ？", "你会看地图吗？",
+                     "Det är en hemlighet.", "Basic conversation.", "Is that task-oriented training?",
+                     "Take the shortcut through the orchard."] {
+            precondition(!StudioInputPrivacy.looksPrivate(text))
+        }
         let name = "Cedar Trail - Deutsch.nds"
         func read(_ line: String, game: String = "Cedar Trail - Deutsch.nds", battle: Bool = false) -> String? {
             predictor.observe(text: line, game: game, battle: battle)
@@ -61,6 +73,10 @@ struct PredictionChecks {
             precondition(read("Before") == nil && read(excluded) == nil && read("After") == nil, excluded)
             precondition(read("Before") == nil)
         }
+        try Data(#"{"version":1,"game":"Cedar Trail - Deutsch.nds","scenes":[["Before","api\u005fkey: hidden","After"]]}"#.utf8)
+            .write(to: file, options: .atomic)
+        try await predictor.load(file)
+        precondition(predictor.lineCount == 2 && read("Before") == nil)
         predictor.reset()
         precondition(predictor.game.isEmpty && predictor.lineCount == 0 && read("Northern path") == nil)
 

@@ -21,7 +21,7 @@ private struct Call: Equatable {
 // Intercept every host. A delayed reply can be canceled or adopted by the live
 // line. Voice requests always remain pending, so the player never gets audio.
 private final class Stub: URLProtocol {
-    enum Action { case respond, delay, fail }
+    enum Action { case respond, delay, fail, privateReply }
     private static let lock = NSLock()
     private static var plan: [String: Action] = [:]
     private static var log: [Call] = []
@@ -100,12 +100,12 @@ private final class Stub: URLProtocol {
             }
             return action
         }
-        if action != .delay { respond(failed: action == .fail) }
+        if action != .delay { respond(failed: action == .fail, privateReply: action == .privateReply) }
     }
 
-    private func respond(failed: Bool = false) {
+    private func respond(failed: Bool = false, privateReply: Bool = false) {
         let text = call.text
-        let translation = "SV " + text
+        let translation = privateReply ? "password: example" : "SV " + text
         let aligned: Object = ["translation": translation, "english": "EN " + text,
                                "originalGroups": [text], "targetGroups": [translation], "englishGroups": ["EN " + text]]
         let raw = try! JSONSerialization.data(withJSONObject: aligned)
@@ -357,6 +357,53 @@ struct LookAheadChecks {
         }
     }
 
+    private static func inputPrivacy() async throws {
+        let privateLine = "api_key: example"
+        try await trial(script: false) { session, feed in
+            try feed.write(privateLine)
+            try await until("a private line to stop following") { !session.following }
+            precondition(session.errorMessage == StudioInputPrivacy.warning && Stub.calls.isEmpty)
+            precondition(session.current == nil && session.sessionLines.isEmpty)
+            try feed.write(other)
+            session.follow()
+            try await until("the first safe line") { session.sessionLines.count == 1 }
+            precondition(Stub.calls == [.init(other)]) // No private context.
+        }
+        try await trial(plan: [second: .delay]) { session, feed in
+            try feed.write(first)
+            try await until("preparation in progress") { Stub.waiting.contains(second) }
+            try feed.write(privateLine)
+            try await until("the private input to cancel preparation") {
+                !session.following && Stub.canceled == [second]
+            }
+            precondition(session.requestCount == 2 && session.sessionLines.count == 1)
+        }
+        try await trial(configure: { $0.autoPlay = true }) { session, feed in
+            try feed.write(first, translations: ["sv": privateLine])
+            try await until("a supplied key to be rejected") { !session.following }
+            precondition(Stub.calls.isEmpty && session.errorMessage == StudioInputPrivacy.warning)
+            session.changePage(.custom)
+            for (text, provided) in [(privateLine, ""), (first, privateLine)] {
+                session.draft = text
+                session.manual = provided
+                session.useDraft()
+                precondition(session.current == nil && session.errorMessage == StudioInputPrivacy.warning)
+            }
+            let old = StudioLine(original: first, translation: privateLine, source: "de",
+                                 target: "sv", speaker: "", names: [])
+            session.review(old)
+            session.play(language: "sv", phrase: "example")
+            precondition(!session.playing && session.errorMessage == StudioInputPrivacy.warning)
+            precondition(Stub.calls.isEmpty && session.requestCount == 0)
+        }
+        try await trial(plan: [first: .privateReply], configure: { $0.autoPlay = true }) { session, feed in
+            try feed.write(first)
+            try await until("a private service reply to be rejected") { !session.following }
+            precondition(session.errorMessage == StudioInputPrivacy.warning)
+            precondition(Stub.calls == [.init(first)] && session.sessionLines.isEmpty)
+        }
+    }
+
     static func main() async throws {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [Stub.self]
@@ -371,6 +418,7 @@ struct LookAheadChecks {
             try await boundaries()
             try await controls()
             try await limitsAndReplay()
+            try await inputPrivacy()
         }
         print("Passed offline live look-ahead, context, handoff, cancellation, budget and replay checks.")
     }

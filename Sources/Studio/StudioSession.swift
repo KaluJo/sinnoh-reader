@@ -318,6 +318,7 @@ struct StudioLine: Identifiable, Equatable, Codable {
                 let result = try await StudioCapture.read(png: image, provider: service.rawValue,
                     key: key, model: preferences.model("translate", service))
                 guard !Task.isCancelled else { return }
+                try checkDialogue([result])
                 display(nil)
                 draft = result
                 ignored = ""
@@ -333,7 +334,20 @@ struct StudioLine: Identifiable, Equatable, Codable {
     func useDraft() {
         let names = ignored.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         let row = StudioEvent(id: UUID().uuidString, text: draft, speaker: "", names: names, battle: false)
+        do {
+            try checkDialogue([draft, manual, ignored])
+        } catch {
+            display(nil)
+            errorMessage = error.localizedDescription
+            return
+        }
         prepare(row, provided: manual, automatic: false)
+    }
+
+    private func checkDialogue(_ fields: [String]) throws {
+        if fields.contains(where: StudioInputPrivacy.looksPrivate) {
+            throw StudioIssue(StudioInputPrivacy.warning)
+        }
     }
 
     private let predictor = StudioPrediction()
@@ -501,6 +515,11 @@ struct StudioLine: Identifiable, Equatable, Codable {
                 do {
                     let event = try StudioFeed.read(self.feedURL)
                     if event != candidate {
+                        // Reject before storing, predicting or handing any of this
+                        // line to the next request as conversation context.
+                        if let event {
+                            try self.checkDialogue([event.text, event.speaker] + event.names + Array(event.translations.values))
+                        }
                         candidate = event
                         since = .now
                         self.stopWork()
@@ -606,6 +625,7 @@ struct StudioLine: Identifiable, Equatable, Codable {
 
     private func translate(_ key: CacheKey, config: StudioPreferences) async throws -> Translation {
         try Task.checkCancellation()
+        try checkDialogue([key.text, key.previous ?? ""])
         if let result = translationCache[key] { return result }
         let credential = try credentialForCall(key.service)
         let result: Translation
@@ -625,6 +645,8 @@ struct StudioLine: Identifiable, Equatable, Codable {
         guard !result.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, result.text.count <= 4000 else {
             throw StudioIssue("The translation was empty or too long. Try a shorter line.")
         }
+        // A translator's output may be read aloud by a different provider.
+        try checkDialogue([result.text, result.english ?? ""])
         if translationCache.count >= 250 { translationCache.removeAll(keepingCapacity: true) }
         translationCache[key] = result
         return result
@@ -637,6 +659,7 @@ struct StudioLine: Identifiable, Equatable, Codable {
 
     private func fetchVoice(_ text: String, _ language: StudioLanguage, _ config: StudioPreferences) async throws -> Data {
         try Task.checkCancellation()
+        try checkDialogue([text])
         let token = soundKey(text, language, config)
         if let cached = audioCache.object(forKey: token) { return cached as Data }
         let credential = try credentialForCall(config.speech)
@@ -693,6 +716,13 @@ struct StudioLine: Identifiable, Equatable, Codable {
         let text = (phrase ?? full).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, full.contains(text), phrase == nil || text.contains(where: { $0.isLetter || $0.isNumber }) else { return }
         stopAudio()
+        // Older bookmarks predate the input checks. Protect partial replays too.
+        do {
+            try checkDialogue([full, text])
+        } catch {
+            errorMessage = error.localizedDescription
+            return
+        }
         let config = preferences
         let language = StudioLanguage.named(id)
         speakingLanguage = id

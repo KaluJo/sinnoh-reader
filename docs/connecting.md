@@ -20,17 +20,17 @@ Studio holds the selection in memory. It neither saves a screenshot to disk nor 
    python3 examples/feed.py --demo
    ```
 
-2. In Studio, set the source language to **German**. Choose Swedish, Japanese, Korean, Swiss German (Zurich), or English to practice. The scene includes translations for all five, so you can use **Enter my own translation**, **Mac voices**, and **Type my answer** without signing up for a service.
+2. Set the source to **English** and choose **Japanese** or **Chinese (Simplified)** to practice. The scene also includes Traditional Chinese, German, Swiss German, Swedish and Korean. Choose **Enter my own translation**, **Mac voices** and **Type my answer** to practice offline.
 3. Open **Live dialogue** and click **Choose file…**. Press Shift-Command-G, paste the path below, then press Return. Select the file and click **Follow**.
 
    ```text
    ~/Library/Application Support/Sinnoh Studio/Dialogue.json
    ```
 
-4. Switch to **Play view** and look for “Warte! Hast du den Pfiff gehört?” The compact window puts your study language at the top and the German original at the bottom. When the file includes English, it appears in the middle. If you already use English as your source or study language, you see it once in that position.
-5. Press Return in **Terminal** to advance one bubble. On the third line, compare the color of *die Karte* with *the map* and, in Swedish, *kartan*. The colors follow the meaning even when the word order changes. The scene ends after four lines. Click **Pause** in Studio when you're done.
+4. Switch to **Play view**. Look for “Wait! Did you hear that whistle?” below the Japanese or Chinese line.
+5. Press Return in **Terminal** to advance one line. On line three, look for *the map*. The matching phrase is 地図は in Japanese and 地图 in Chinese. Click either phrase to hear it. After the fourth line, click **Pause** in Studio.
 
-To advance automatically every five seconds, run `python3 examples/feed.py --demo --interval 5`. For an English original, add `--demo-source en` and select English as Studio’s source language. The demo also accepts `de`, `gsw`, `sv`, `ja`, and `ko`.
+To advance every five seconds, run `python3 examples/feed.py --demo --interval 5`. To start with a different language, add `--demo-source ja` for Japanese, `--demo-source zh-Hans` for Simplified Chinese or `--demo-source zh-Hant` for Traditional Chinese. You can also use `de`, `gsw`, `sv`, `ko` or `en`. Match the source language in Studio.
 
 The helper keeps the last line in the file so you can review it. To mark the bubble as closed, run `python3 examples/feed.py --clear`. To put the file somewhere else, add `--output "$HOME/Desktop/Practice.json"` to every command and choose that file in Studio.
 
@@ -50,7 +50,9 @@ If your game lets you copy dialogue, you can paste individual lines into Studio.
 python3 examples/feed.py --watch-clipboard
 ```
 
-Type `YES` to start. Choose the same file as in the ferry scene and click **Follow**. The helper ignores the text already on your clipboard. While it runs, it checks for changes every half second and writes new copied text **from any app** to the file. Copy only dialogue. Press **Control-C in Terminal** before copying a password or switching tasks. That stops the helper and clears the line from the file. Studio’s **Pause** button stops following the file while the helper keeps running.
+Type `YES` to start and choose the same file as in the ferry scene. Click **Follow**. The helper ignores the existing clipboard. It detects new copies from **any app**. Each time you copy a line, type `SEND` in Terminal to share it with Studio, or press Return to skip. If you copy something else before answering, the old approval expires. Studio can send approved lines to the services you selected.
+
+The helper skips some text that looks like a password or service key. It can miss private text. Press **Control-C in Terminal** to stop it and clear the file. **Pause** in Studio stops following but leaves the helper running.
 
 For a private trial, use the three settings above. With an online translator, the service can receive each new line while Studio follows the file. An online voice service receives the text it reads aloud. If you use online speech recognition, the service receives your recording. Keep service keys in Studio’s settings. [Service setup and data use](providers.md)
 

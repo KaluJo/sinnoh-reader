@@ -4,16 +4,35 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
 import time
+import unicodedata
 import uuid
 
 
 DEFAULT = Path.home() / "Library/Application Support/Sinnoh Studio/Dialogue.json"
 WRITER = "sinnoh-studio-example"
 MAX_BYTES = 65_536
+# Keep this in step with StudioInputPrivacy. This catches common accidents,
+# not every password. Clipboard approval is required even when it passes.
+SENSITIVE = re.compile(
+    r"-----BEGIN [^\r\n]*PRIVATE KEY|(?<![a-z0-9])(?:sk[-_]|gh[pousr]_|github_pat_|AKIA|ASIA|AIza|xox[baprs]-|hf_)[A-Za-z0-9_-]{12,}"
+    r"|\bbearer\s+\S{12,}|://[^/\s:@]+:[^/\s@]+@"
+    r"|(?:api[-_ ]?key|password|passwd|token|client[-_ ]?secret|authorization|(?:secret|private|subscription)[-_ ]?key)[\"']?\s*[:=]"
+    r"|\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}"
+    r"|[a-f0-9]{32,}|(?<![a-z0-9_-])(?=[a-z0-9_-]*[0-9])[a-z0-9_-]{40,}(?![a-z0-9_-])",
+    re.IGNORECASE | re.ASCII,
+)
+
+
+def looks_private(text):
+    clean = unicodedata.normalize("NFKC", text)
+    return SENSITIVE.search(re.sub(r"[\u200b-\u200f\u2060\ufeff]", "", clean)) is not None
+
+
 # Phrase positions track meaning, even where the words change places.
 DEMO = (
     ("Scout", {
@@ -22,6 +41,8 @@ DEMO = (
         "gsw": ("Wart! Häsch de Pfiff ghört?", ["Wart", "Häsch", "de Pfiff", "ghört"]),
         "sv": ("Vänta! Hörde du visslingen?", ["Vänta", "du", "visslingen", "Hörde"]),
         "ja": ("待って！今の笛の音、聞こえた？", ["待って", "", "今の笛の音", "聞こえた"]),
+        "zh-Hans": ("等等！你听到刚才那声汽笛了吗？", ["等等", "你", "刚才那声汽笛", "听到"]),
+        "zh-Hant": ("等等！你聽到剛才那聲汽笛了嗎？", ["等等", "你", "剛才那聲汽笛", "聽到"]),
         "ko": ("잠깐! 방금 휘파람 소리 들었어?", ["잠깐", "", "방금 휘파람 소리", "들었어"]),
     }),
     ("Ferry pilot", {
@@ -30,6 +51,8 @@ DEMO = (
         "gsw": ("S chliine Boot fahrt, wänn d Sunne undergaht.", ["S chliine Boot", "fahrt", "wänn d Sunne undergaht"]),
         "sv": ("Den lilla båten går vid solnedgången.", ["Den lilla båten", "går", "vid solnedgången"]),
         "ja": ("小さな船は日が沈むころに出ますよ。", ["小さな船は", "出ますよ", "日が沈むころに"]),
+        "zh-Hans": ("小船太阳下山时出发。", ["小船", "出发", "太阳下山时"]),
+        "zh-Hant": ("小船太陽下山時出發。", ["小船", "出發", "太陽下山時"]),
         "ko": ("작은 배는 해 질 때 출발해요.", ["작은 배는", "출발해요", "해 질 때"]),
     }),
     ("Scout", {
@@ -38,6 +61,8 @@ DEMO = (
         "gsw": ("Pia, chasch d Charte läse?", ["Pia", "chasch", "d Charte", "läse"]),
         "sv": ("Pia, kan du läsa kartan?", ["Pia", "kan du", "kartan", "läsa"]),
         "ja": ("ピア、地図は読める？", ["ピア", "", "地図は", "読める"]),
+        "zh-Hans": ("皮娅，你会看地图吗？", ["皮娅", "你会", "地图", "看"]),
+        "zh-Hant": ("皮婭，你會看地圖嗎？", ["皮婭", "你會", "地圖", "看"]),
         "ko": ("피아, 지도 볼 줄 알아?", ["피아", "줄 알아", "지도", "볼"]),
     }),
     ("Pia", {
@@ -46,6 +71,8 @@ DEMO = (
         "gsw": ("Mir chönd dur de Obstgarte abchürze.", ["Mir chönd", "dur de Obstgarte", "abchürze"]),
         "sv": ("Vi kan ta genvägen genom fruktträdgården.", ["Vi kan", "genom fruktträdgården", "ta genvägen"]),
         "ja": ("果樹園を抜ければ近道だよ。", ["", "果樹園を抜ければ", "近道だよ"]),
+        "zh-Hans": ("我们可以穿过果园抄近路。", ["我们可以", "穿过果园", "抄近路"]),
+        "zh-Hant": ("我們可以穿過果園抄近路。", ["我們可以", "穿過果園", "抄近路"]),
         "ko": ("과수원을 가로질러 가면 더 빨라.", ["", "과수원을 가로질러 가면", "더 빨라"]),
     }),
 )
@@ -61,6 +88,8 @@ def publish(output, text, speaker="", names=(), battle=False, translations=None,
     if len(speaker) > 80 or len(names) > 32 or any(len(name) > 80 for name in names):
         raise ValueError("Use up to 32 names and up to 80 characters per name or speaker.")
     translations = translations or {}
+    if any(looks_private(value) for value in (text, speaker, game, *names, *translations, *translations.values())):
+        raise ValueError("Skipped a possible password or service key. Use dialogue only.")
     if any(not 1 <= len(code) <= 32 or len(line) > 2_000 for code, line in translations.items()):
         raise ValueError("Use short language codes and up to 2,000 characters per translation.")
     phrases = phrases or {}
@@ -120,14 +149,14 @@ def clipboard_text():
 def watch_clipboard(output, send):
     if sys.platform != "darwin" or not sys.stdin.isatty():
         raise ValueError("Start clipboard mode in a Mac terminal.")
-    print("This will read new text you copy in any app and write it to the selected file.")
-    print("If you enable online services, Studio can send that text to your chosen providers.")
-    print("Copy only dialogue while this runs. Press Control-C to stop and clear the file.")
+    print("This checks new text you copy in any app. It asks before sharing each copy with Studio.")
+    print("Studio may send approved text to your online services. Copy only dialogue.")
+    print("Press Control-C to stop and clear the dialogue file.")
     if input("Type YES to start: ").strip() != "YES":
         return
     previous = clipboard_text()
     publish(output, "")
-    print("Listening for new text. Press Control-C to stop.", flush=True)
+    print("Waiting for your next copy. Copied text stays hidden here.", flush=True)
     try:
         while True:
             time.sleep(0.5)
@@ -135,10 +164,18 @@ def watch_clipboard(output, send):
             if text == previous:
                 continue
             previous = text
+            publish(output, "")
             if len(text) > 2_000:
                 print("Skipped a long clipboard entry.", file=sys.stderr)
+            elif looks_private(text):
+                print("Skipped a possible password or service key.", file=sys.stderr)
             elif text:
-                send(text)
+                choice = input(f"Share the last copy ({len(text)} characters)? Type SEND or press Return to skip. ")
+                if choice.strip() == "SEND":
+                    if clipboard_text() == text:
+                        send(text)
+                    else:
+                        print("Skipped. The clipboard changed while you were deciding.")
     finally:
         publish(output, "")
 
@@ -147,12 +184,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--demo", action="store_true", help="Advance through a short scene with Return.")
-    parser.add_argument("--demo-source", choices=tuple(DEMO[0][1]), default="de",
-                        help="Original language for the demo. Defaults to German.")
+    parser.add_argument("--demo-source", choices=tuple(DEMO[0][1]), default="en",
+                        help="Original language for the demo. Defaults to English.")
     parser.add_argument("--interval", type=float, help="Seconds between demo lines. Leave out to use Return.")
     mode.add_argument("--text", help="Publish one line.")
     mode.add_argument("--stdin", action="store_true", help="Publish each incoming line as it arrives.")
-    mode.add_argument("--watch-clipboard", action="store_true", help="Opt in to following new copied text on macOS.")
+    mode.add_argument("--watch-clipboard", action="store_true", help="Approve each new copy in Terminal on macOS.")
     mode.add_argument("--clear", action="store_true", help="Mark the current bubble as closed.")
     parser.add_argument("--output", type=Path, default=DEFAULT, help="Destination file for this example.")
     parser.add_argument("--game", default="", help="Game filename for matching scenes, such as Ferry.nds.")
@@ -189,7 +226,7 @@ def main():
                 text = lines[args.demo_source][0]
                 localized = {code: line for code, (line, _) in lines.items() if code != args.demo_source}
                 phrases = {code: parts for code, (_, parts) in lines.items()}
-                names = ["Pia", "ピア", "피아"] if "Pia" in lines["de"][0] else []
+                names = ["Pia", "ピア", "皮娅", "皮婭", "피아"] if "Pia" in lines["en"][0] else []
                 publish(output, text, speaker, names, translations=localized, phrases=phrases, game=args.game)
                 print(f"{speaker}: {text}", flush=True)
         elif args.watch_clipboard:
