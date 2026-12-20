@@ -49,7 +49,7 @@ struct StudioPlayView: View {
                                 Label("Click a colored phrase to hear it.", systemImage: "cursorarrow.click")
                                     .foregroundStyle(quiet).font(.callout)
                             }
-                            practice(line)
+                            StudioPracticePanel(session: session, compact: true)
                         } else if session.translating {
                             ProgressView("Translating…").controlSize(.small)
                         } else if session.page == .live {
@@ -140,7 +140,9 @@ struct StudioPlayView: View {
                     }
                 } else {
                     let parts = colors ? line.segments(id) : []
-                    Text(styled(line, id, parts))
+                    TimelineView(.periodic(from: .now, by: speaking ? 0.06 : 3600)) { _ in
+                        Text(session.reading(styled(line, id, parts), language: id, dark: true))
+                    }
                         .font(.system(size: fontSize, weight: primary ? .semibold : .medium))
                         .lineSpacing(5).fixedSize(horizontal: false, vertical: true)
                         .tint(.white)
@@ -163,17 +165,6 @@ struct StudioPlayView: View {
 
     private func styled(_ line: StudioLine, _ id: String, _ parts: [(text: String, group: Int)]) -> AttributedString {
         var result = AttributedString()
-        if id == line.target, let match = session.match {
-            for item in match.pieces {
-                var word = AttributedString(item.text)
-                if let correct = item.matched {
-                    word.foregroundColor = correct ? accent : Color(red: 1, green: 0.55, blue: 0.51)
-                    if !correct { word.underlineStyle = .single }
-                }
-                result.append(word)
-            }
-            return result
-        }
         if parts.isEmpty { return AttributedString(line.text(for: id)) }
         for (index, part) in parts.enumerated() {
             var token = AttributedString(part.text)
@@ -214,46 +205,6 @@ struct StudioPlayView: View {
                 }
             }
         }.padding(11).background(tile, in: RoundedRectangle(cornerRadius: 8)).controlSize(.small)
-    }
-
-    private func practice(_ line: StudioLine) -> some View {
-        VStack(alignment: .leading, spacing: 9) {
-            HStack {
-                Text("Your turn").font(.headline)
-                Spacer()
-                if let match = session.match {
-                    let pass = match.percent >= session.preferences.threshold
-                    Text(match.canScore ? "\(match.percent)% · " + (pass ? "Passed" : "Try again") : "Names are optional")
-                        .foregroundStyle(pass ? accent : .orange).font(.callout.bold())
-                    Button("Reset") { session.resetAnswer() }
-                } else {
-                    Button { session.play(slowly: true) } label: { Label("Slower", systemImage: "tortoise") }.disabled(busy)
-                }
-            }
-            HStack {
-                TextField("Type in \(StudioLanguage.named(line.target).name)", text: $session.answer, axis: .vertical)
-                    .lineLimit(1...5).textFieldStyle(.roundedBorder).focused($writing).disabled(busy)
-                    .onChange(of: writing) { _, active in if active && session.following { session.pause() } }
-                    .onSubmit { session.check(session.answer) }
-                Button("Check") { session.check(session.answer) }.disabled(busy || session.answer.isEmpty)
-            }
-            if session.preferences.recognition.hosted {
-                HStack {
-                    if session.listening {
-                        Button("Send") { session.finishRecording() }.buttonStyle(.borderedProminent)
-                    } else if !session.transcribing {
-                        Button { session.beginRecording() } label: { Label("Speak", systemImage: "mic.fill") }
-                    }
-                    if busy { Button("Cancel") { session.stopAudio() } }
-                    Text(session.listening ? "Sends to \(session.preferences.recognition.title) after 55 seconds." :
-                            session.transcribing ? "Checking…" : "Checked by \(session.preferences.recognition.title)")
-                        .foregroundStyle(quiet).font(.caption)
-                }
-            } else {
-                Button("Set up speaking practice…") { session.openSettings(tab: 1) }
-                    .buttonStyle(.plain).foregroundStyle(accent)
-            }
-        }.controlSize(.small).padding(11).background(tile, in: RoundedRectangle(cornerRadius: 8))
     }
 
     @ViewBuilder private var empty: some View {

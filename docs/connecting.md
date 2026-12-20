@@ -1,8 +1,32 @@
 # Connect a game to Sinnoh Studio
 
-For one bubble in any game, select its text on screen. To follow an entire conversation, use a game or helper that writes the current line to a small file on your Mac. The ferry scene lets you try this without a game.
+## Play along with the teaser
 
-For Platinum, Black and White, [find the official game pages by language](editions.md). The guide also shows how to put Japanese above English in Play view.
+Open **Game window** to put the game on the left and both lines on the right. Studio works beside your emulator (i.e., the app running your game, e.g., mGBA). Keep using that app to play and save. Studio never takes control of the game.
+
+| Game | Game text | Translation | Speak | Where to look |
+| --- | --- | --- | --- | --- |
+| Black | Japanese | English | Japanese | Upper screen. Use **Top bubble** when the dialogue moves up. |
+| SoulSilver | English | Korean | Korean | Bottom of the upper screen |
+| White | Japanese | English | Japanese | Upper screen. **Top bubble** also works here. |
+| Platinum | Japanese | English | Japanese | Bottom of the upper screen |
+| FireRed | English | Italian | Italian | Bottom of the game window |
+| Emerald | English | Spanish | Spanish | Bottom of the game window |
+| Explorers of Sky | English | Spanish | Spanish | Lower screen. Choose **Answers** and drag around one response to practice it. |
+
+1. Pick your game from the list. **Identify game…** can also check a local .nds or .gba file. It reads four letters or digits on your Mac to select the game. If your copy is in another language, change **On screen**, **Translation** and **Test me in**. To try the layout offline, click **Try a line** or **Enter a line…**.
+2. Under **Keys**, add your own [service key](providers.md#connect-an-account). Choose Anthropic, Gemini or OpenAI under **Read with**. Studio uses one request for the words and translation.
+3. Open a dialogue box in your game. Click **Choose window…** and allow screen recording if macOS asks. Select just the game window. Drag around the dialogue on the preview, especially if your window has borders, a toolbar or a custom screen layout. Use **Refresh preview** to check the selection.
+4. **Read once** sends the current contents of the marked rectangle. **Follow** waits for each new line to settle before sending it. Keep the line open while Studio reads it. **Stop** ends capture and cancels pending work. Stop before showing private information in the same window. **Change setup** lets you move the rectangle. **Edit line…** lets you correct a misread word or translation.
+5. Turn on **Read each line aloud** for both voices. Under **Settings → Practice**, pick the order, passing score and number of lines between tests. A value of one prompts you after every eligible line. Zero leaves practice up to you. Studio skips recognized battle prompts and pauses its own reader for a test. Pause the game separately if you need to.
+6. Under **Voices & mic**, select **ElevenLabs** for **Check my speech** and turn on **Show words as I speak**. Your key needs speech recognition access. For spoken examples, choose a Mac voice or a voice service. With ElevenLabs playback, choose a voice for each named speaker, or set the narrator for unlabeled lines.
+7. Click **Speak**, allow the microphone and read the highlighted language. Green words count toward your score. Try just the missing words on your next take. **Compare** plays the example and your last take. **Continue** resumes a paused reader and **Skip** lets you move on. Short answers may turn green all at once.
+
+We checked the seven presets against the original game files and real dialogue frames, then tested translation with Anthropic and both voice playback and live recognition with ElevenLabs. The tests used a second, computer-generated voice as the learner. Your window layout, microphone, service access and connection can affect the result. The download includes no game files, saved games or prepared dialogue from the teaser.
+
+### Other ways to connect
+
+For occasional lines, select one area on screen. To follow a text file, use **Live dialogue**. For Platinum, Black and White, [find the official game pages by language](editions.md).
 
 ## Read a bubble from an unmodified emulator
 
@@ -69,16 +93,18 @@ First connect the current bubble as described above. **Choose file…** tells St
 
 Studio prepares at most one line ahead. The service can charge for guesses even if you take another path. Every request counts toward the session limit. Supplied translations skip prediction. See [what leaves your Mac](providers.md#what-leaves-your-mac).
 
-### What each game needs
+### What each game needs for next-line prediction
+
+This table covers predictions from local files. The seven **Game window** presets above read dialogue directly from the selected window.
 
 | Game | What Studio can read | What we tested |
 | --- | --- | --- |
 | Platinum | The current FullDex bubble plus an existing Reader dialogue export for supported German or English editions. Studio checks the edition name, game information, file size and dates. | Live German Platinum and two offscreen replays. The older export can’t verify every byte of the game. |
-| Diamond, Pearl, HeartGold, SoulSilver, Black, White, Black 2, White 2 | Game identification, named plain text inside a DS file where present, or your matching scene list. | Made-up test files. No live playthroughs of these titles. |
-| Game Boy, Game Boy Color and Game Boy Advance | The title or game code for supported Pokémon editions from Red through Emerald, FireRed and LeafGreen. Supply a scene list. | Made-up cartridge information and example scenes. |
+| Diamond, Pearl, HeartGold, SoulSilver, Black, White, Black 2, White 2 | Game identification, named plain text inside a DS file where present, or your matching scene list. | Made-up files for prediction. We also checked identification with Black, White and SoulSilver game files. |
+| Game Boy, Game Boy Color and Game Boy Advance | The title or game code for supported Pokémon editions from Red through Emerald, FireRed and LeafGreen. Supply a scene list. | Example scenes, plus identification from FireRed and Emerald files. |
 | Other emulators | A scene list beside the game, or a list you select directly. You can also learn from repeated live dialogue alone. | Example files with several extensions. No direct reading of game data for these formats. |
 
-Every game still needs a way to supply the visible line. Recognizing the title alone can’t tell Studio where you are. Many commercial games store dialogue in a custom format. Studio reads ordinary text, leaves protected files alone and never runs game code. For technical details see the [cartridge title field](https://gbdev.io/pandocs/The_Cartridge_Header.html), [Nintendo DS file layout](https://ndspy.readthedocs.io/en/latest/api/rom.html) and [FullDex project](https://github.com/mamesj/fulldex/tree/v1.9.1).
+To predict dialogue, Studio needs a file that supplies the visible line. Recognizing the title alone can’t tell Studio where you are. Many commercial games store dialogue in a custom format. Studio reads ordinary text, leaves protected files alone and never runs game code. For technical details see the [cartridge title field](https://gbdev.io/pandocs/The_Cartridge_Header.html), [Nintendo DS file layout](https://ndspy.readthedocs.io/en/latest/api/rom.html) and [FullDex project](https://github.com/mamesj/fulldex/tree/v1.9.1).
 
 ### Give Studio a conversation
 

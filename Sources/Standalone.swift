@@ -2,6 +2,15 @@ import AppKit
 
 @main @MainActor final class StudioApp: NSObject, NSApplicationDelegate {
     static func main() {
+        let args = CommandLine.arguments
+        if args.count >= 2 && args[1] == "--identify-game" {
+            guard args.count == 3, let game = try? StudioGameProfile.identify(URL(fileURLWithPath: args[2])) else {
+                FileHandle.standardError.write(Data("Choose a supported .nds or .gba file.\n".utf8))
+                exit(1)
+            }
+            print(game.name)
+            return
+        }
         let app = NSApplication.shared
         let delegate = StudioApp()
         app.delegate = delegate

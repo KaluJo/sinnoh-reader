@@ -33,6 +33,12 @@ Studio picks a voice for each language. You can change the voice by entering a n
 
 ### ElevenLabs
 
+For playback, Studio requests [speech with timing](https://elevenlabs.io/docs/api-reference/text-to-speech/convert-with-timestamps). The yellow highlight follows the supplied timings, including when you change the playback speed. Mac voices use the word ranges macOS reports. When a service supplies no usable timing, Studio estimates the position from the length of the recording.
+
+For word-by-word feedback, select ElevenLabs under **Check my speech** and enable live feedback. **Speak** sends microphone audio immediately. **Finish** requests a final transcript. **Cancel** stops the stream, and the service keeps any audio it already received according to your account settings. Studio uses [Scribe Realtime](https://elevenlabs.io/docs/api-reference/speech-to-text/v-1-speech-to-text-realtime) for live feedback and counts each listening session as one request. The model field for completed recordings applies only when live feedback is off.
+
+On a Mac with Sinnoh Reader, you can choose to use its saved ElevenLabs key from Studio. Studio reads it when needed and keeps no second copy in Keychain. A key saved directly in Studio takes priority.
+
 Give the key access to the tasks you select, such as text to speech or speech to text. Use the key in Settings or supply `ELEVENLABS_API_KEY`. In **My Voices**, open the three-dot menu and choose **Copy voice ID** to get the code for a voice. A blank voice field uses `JBFqnCBsd6RMkjVDRZzb`, the example from ElevenLabs. If your account cannot use that voice, select one you have access to. [ElevenLabs keys](https://elevenlabs.io/app/developers/api-keys) · [Key permissions](https://elevenlabs.io/docs/api-reference/authentication) · [Find a voice ID](https://elevenlabs.io/docs/help-center/technical/how-do-i-find-the-voice-id-of-my-voices-via-the-website-and-api)
 
 Studio uses `eleven_flash_v2_5` for playback and `eleven_v3` for Thai. You can also try `eleven_multilingual_v2` for Japanese or Korean. That version infers the language from the text. Recorded answers use `scribe_v3`. If the line includes a digit, Studio asks Scribe to write numbers as digits. Otherwise, it asks for words. This choice applies to the entire recording. ElevenLabs gets the German language hint (`de`) for Swiss German and the Chinese hint (`zh`) for Traditional Chinese (`zh-TW`). [Models and languages](https://elevenlabs.io/docs/overview/models) · [Playback](https://elevenlabs.io/docs/api-reference/text-to-speech/convert) · [Transcription](https://elevenlabs.io/docs/api-reference/speech-to-text/convert)
@@ -48,6 +54,8 @@ Studio sends recorded answers to `gpt-transcribe`. For Swiss German, Studio give
 Create a project key with permission to transcribe audio or supply `DEEPGRAM_API_KEY`. Studio uses `nova-3` for recorded answers and passes the selected language, including `de-CH` for German (Switzerland). [Deepgram Console](https://console.deepgram.com/) · [Create a key](https://developers.deepgram.com/docs/create-additional-api-keys) · [Recorded audio](https://developers.deepgram.com/reference/speech-to-text/listen-pre-recorded) · [Languages](https://developers.deepgram.com/docs/models-languages-overview)
 
 ## What leaves your Mac
+
+**Game window** previews one window locally. **Read once** sends a picture of the selected rectangle to Anthropic, Gemini or OpenAI for reading and translation. **Follow** repeats this for changing content, including anything else you display in that rectangle. The image reader can mistake a menu for dialogue. Clicking **Stop** ends capture. It can’t recall an image already sent. The game file stays on your Mac.
 
 When you choose **Read screen area…**, Studio shows a preview. Clicking **Send to** sends that selection to OpenAI or Gemini for a single request. Read the result before you translate it. [Choose the dialogue area](connecting.md#read-a-bubble-from-an-unmodified-emulator)
 

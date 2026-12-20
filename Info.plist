@@ -8,11 +8,11 @@
     <key>CFBundleIdentifier</key><string>io.github.kalujo.sinnoh-studio</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleIconFile</key><string>Studio</string>
-    <key>CFBundleShortVersionString</key><string>1.3.1</string>
-    <key>CFBundleVersion</key><string>5</string>
+    <key>CFBundleShortVersionString</key><string>1.4.0</string>
+    <key>CFBundleVersion</key><string>6</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSMicrophoneUsageDescription</key><string>Studio records your practice line when you click Speak. It sends the recording to your chosen speech service for transcription.</string>
-    <key>NSScreenCaptureUsageDescription</key><string>Studio reads a region you select for your practice line.</string>
+    <key>NSScreenCaptureUsageDescription</key><string>Studio previews the game window you choose and reads only the dialogue area you mark.</string>
 </dict>
 </plist>

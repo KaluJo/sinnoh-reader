@@ -1,4 +1,7 @@
 import Foundation
+#if os(macOS)
+import CoreFoundation
+#endif
 
 struct StudioLanguage: Identifiable, Hashable {
     let id: String
@@ -257,20 +260,40 @@ struct StudioMatch {
     let percent: Int
     let pieces: [(text: String, matched: Bool?)]
     let canScore: Bool
+    private let scores: [Double?]
+    private let heardNames: Set<[String]>
 
     init(target: String, heard: String, ignoring names: [String] = []) {
         let ignored = names.map { Self.parts($0).compactMap(\.key) }.filter { !$0.isEmpty }
         let source = Self.parts(target)
         let targetWords = Self.scoredWords(source, ignoring: ignored)
         let spoken = Self.scoredWords(Self.parts(heard), ignoring: ignored)
-        let credit = Self.align(targetWords.map(\.key), spoken.map(\.key))
-        var result = source.map { (text: $0.text, matched: nil as Bool?) }
-        for (index, word) in targetWords.enumerated() {
-            result[word.offset].matched = credit[index] == 1
-        }
-        pieces = result
-        canScore = !targetWords.isEmpty
+        let credit = Self.coverage(targetWords.words.map(\.key), spoken.words.map(\.key))
+        var scores = [Double?](repeating: nil, count: source.count)
+        for (word, value) in zip(targetWords.words, credit) { scores[word.offset] = value }
+        self.init(text: source.map(\.text), scores: scores, heardNames: spoken.names)
+    }
+
+    private init(text: [String], scores: [Double?], heardNames: Set<[String]>) {
+        self.scores = scores
+        self.heardNames = heardNames
+        pieces = zip(text, scores).map { (word, score) in (word, score.map { $0 == 1 }) }
+        let credit = scores.compactMap { $0 }
+        canScore = !credit.isEmpty
         percent = canScore ? Int(floor(100 * credit.reduce(0, +) / Double(credit.count) + 1e-9)) : 0
+    }
+
+    /// A recognizer may send the same partial many times. Each position earns
+    /// its best score just once, even if several positions spell the same word.
+    func accumulating(_ prior: StudioMatch?) -> StudioMatch {
+        guard let prior, pieces.elementsEqual(prior.pieces, by: {
+            $0.text == $1.text && ($0.matched == nil) == ($1.matched == nil)
+        }) else { return self }
+        let best = zip(scores, prior.scores).map { current, old -> Double? in
+            guard let current, let old else { return nil }
+            return max(current, old)
+        }
+        return Self(text: pieces.map(\.text), scores: best, heardNames: heardNames.union(prior.heardNames))
     }
 
     private struct Part {
@@ -289,7 +312,10 @@ struct StudioMatch {
             let key = folded.unicodeScalars.filter {
                 !(0x064B...0x065F).contains($0.value) && $0.value != 0x0640 && $0.value != 0x0307
             }
-            let normalized = String(key).precomposedStringWithCanonicalMapping
+            var normalized = String(key).precomposedStringWithCanonicalMapping
+            if let value = normalized.unicodeScalars.first?.value, (0x30A1...0x30F6).contains(value) {
+                normalized = normalized.applyingTransform(.hiraganaToKatakana, reverse: true) ?? normalized
+            }
             parts.append(Part(text: word, key: normalized.isEmpty ? nil : normalized))
             word = ""
         }
@@ -315,20 +341,124 @@ struct StudioMatch {
         return parts
     }
 
-    private static func scoredWords(_ parts: [Part], ignoring names: [[String]]) -> [(offset: Int, key: String)] {
+    private static func scoredWords(_ parts: [Part], ignoring names: [[String]])
+        -> (words: [(offset: Int, key: String)], names: Set<[String]>) {
         let words = parts.enumerated().compactMap { offset, part in
             part.key.map { (offset: offset, key: $0) }
         }
-        guard !names.isEmpty else { return words }
+        guard !names.isEmpty else { return (words, []) }
         let keys = words.map(\.key)
         var skipped = Set<Int>()
+        var found = Set<[String]>()
         for name in names where name.count <= keys.count {
             for start in keys.indices where keys[start...].starts(with: name) {
                 skipped.formUnion(start..<(start + name.count))
+                found.insert(name)
             }
         }
-        return words.indices.filter { !skipped.contains($0) }.map { words[$0] }
+        return (words.indices.filter { !skipped.contains($0) }.map { words[$0] }, found)
     }
+
+    // Use the same boundaries for color and scoring. “Ann” can light up in
+    // both lines, but never in “Anna”, and never adds to the denominator.
+    func nameRanges(in text: String) -> [Range<Int>] {
+        guard !heardNames.isEmpty else { return [] }
+        let pieces = Self.parts(text)
+        let scored = Set(Self.scoredWords(pieces, ignoring: Array(heardNames)).words.map(\.offset))
+        var start = 0
+        return pieces.enumerated().compactMap { i, piece in
+            let end = start + piece.text.count
+            defer { start = end }
+            guard piece.key != nil, !scored.contains(i) else { return nil }
+            return start..<end
+        }
+    }
+
+    private static func coverage(_ target: [String], _ heard: [String]) -> [Double] {
+        var credit = align(target, heard)
+        guard !heard.isEmpty, credit.contains(where: { $0 < 1 }) else { return credit }
+        // Even a short retry can contain a compound split by the recognizer.
+        let compounds = Set(target.filter { $0.count >= 5 })
+        if !compounds.isEmpty && heard.count > 1 {
+            var joined: [String] = []
+            var i = 0
+            while i < heard.count {
+                var end = i + 1
+                var word = heard[i]
+                for j in end..<min(i + 6, heard.count) {
+                    word += heard[j]
+                    if compounds.contains(word) { end = j + 1 }
+                }
+                joined.append(heard[i..<end].joined())
+                i = end
+            }
+            if joined.count < heard.count {
+                let candidate = align(target, joined)
+                if candidate.reduce(0, +) > credit.reduce(0, +) { credit = candidate }
+            }
+        }
+        #if os(macOS)
+        // Only try Japanese readings if kana are present. Pure Chinese text
+        // stays on the literal path. Don't double-count alternate readings.
+        let all = target + heard
+        if all.contains(where: { $0.first?.isKana == true }),
+           all.contains(where: { $0.first?.isKanji == true }) {
+            let expected = readings(target)
+            let spoken = readings(heard)
+            let aligned = align(expected.flatMap(\.sounds), spoken.flatMap(\.sounds))
+            var candidate = [Double](repeating: 0, count: target.count)
+            var index = 0
+            for group in expected {
+                let end = index + group.sounds.count
+                if aligned[index..<end].allSatisfy({ $0 == 1 }) {
+                    for i in group.indices { candidate[i] = 1 }
+                }
+                index = end
+            }
+            if candidate.reduce(0, +) > credit.reduce(0, +) { credit = candidate }
+        }
+        #endif
+        return credit
+    }
+
+    #if os(macOS)
+    private typealias Reading = (indices: Range<Int>, sounds: [String])
+
+    private static func readings(_ keys: [String]) -> [Reading] {
+        var groups: [Reading] = []
+        let text = keys.joined() as CFString
+        // Only complete tokens whose boundaries coincide with display pieces
+        // can replace literal text. CFStringTokenizer reports UTF-16 offsets.
+        var indexAt = [0: 0]
+        var offset = 0
+        for (i, key) in keys.enumerated() {
+            offset += key.utf16.count
+            indexAt[offset] = i + 1
+        }
+        var cursor = 0
+        func appendLiteral(until end: Int) {
+            for i in cursor..<end { groups.append((i..<(i+1), [keys[i]])) }
+        }
+        if let tokenizer = CFStringTokenizerCreate(nil, text, CFRangeMake(0, offset),
+                kCFStringTokenizerUnitWord, Locale(identifier: "ja") as CFLocale) {
+            while !CFStringTokenizerAdvanceToNextToken(tokenizer).isEmpty {
+                let token = CFStringTokenizerGetCurrentTokenRange(tokenizer)
+                guard let start = indexAt[token.location], start >= cursor,
+                      let end = indexAt[token.location + token.length],
+                      keys[start..<end].contains(where: { $0.first?.isKanji == true }),
+                      let latin = CFStringTokenizerCopyCurrentTokenAttribute(
+                        tokenizer, kCFStringTokenizerAttributeLatinTranscription) as? String,
+                      let kana = latin.applyingTransform(.latinToHiragana, reverse: false),
+                      !kana.isEmpty, kana.allSatisfy(\.isKana) else { continue }
+                appendLiteral(until: start)
+                groups.append((start..<end, kana.map(String.init)))
+                cursor = end
+            }
+        }
+        appendLiteral(until: keys.count)
+        return groups
+    }
+    #endif
 
     /// Align in order so one occurrence cannot satisfy two repeated words.
     /// Score gaps between exact matches separately, including split compounds.
@@ -387,3 +517,10 @@ struct StudioMatch {
         return 1 - 1 / Double(length)
     }
 }
+
+#if os(macOS)
+private extension Character {
+    var isKana: Bool { (0x3040...0x30FF).contains(unicodeScalars.first!.value) }
+    var isKanji: Bool { (0x3400...0x9FFF).contains(unicodeScalars.first!.value) }
+}
+#endif

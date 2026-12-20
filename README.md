@@ -2,15 +2,25 @@
 
 Practice Japanese, Mandarin or Korean as you play. Sinnoh Studio puts the line you’re learning above its English meaning. Click a phrase to hear it, hide the line, then try saying it back.
 
-Start with a short story on your Mac. You can try it without a game, account, microphone or internet connection. When you’re ready, bring your own dialogue and pick any two of 26 language options.
+[Download Sinnoh Studio 1.4 for Mac](https://github.com/KaluJo/sinnoh-reader/releases/download/v1.4.0/Sinnoh-Studio-1.4.0-macOS.zip) · [Build it yourself](#try-it-in-a-minute) · [Connect your game](docs/connecting.md#play-along-with-the-teaser)
+
+Try the built-in story without a game, account, microphone or internet connection. When you’re ready, bring your own dialogue and pick any two of 26 languages.
 
 ## Seven games, seven speaking tests
 
 The cake expired yesterday. How do you say “Get someone to try it first” in Spanish?
 
-https://github.com/user-attachments/assets/9d4999b9-a4b1-488d-b8d1-d1395f3eb3d8
+https://github.com/user-attachments/assets/a42451fd-a0bc-43ee-9a78-59abb5f79b27
 
-**Turn on sound** for the 59-second teaser. In this preview of the next Mac version, a sample voice answers in Japanese, Korean, Italian and Spanish. Watch the words turn green as Studio recognizes them.
+**Turn on sound** to hear a sample voice take seven speaking tests in 59 seconds. We timed the green highlights and progress bar to the recorded words for this edit. The final scores are Studio’s. When you speak live, words can turn green in groups as the speech service sends them back.
+
+### Try what you saw
+
+1. Open **Game window**. Pick Black, SoulSilver, White, Platinum, FireRed, Emerald or Explorers of Sky. **Try a line** gives you a practice sentence in that game’s language pair.
+2. To play along, run your own game in an emulator (i.e., an app that runs console games on your computer, e.g., mGBA). Choose its window, mark the dialogue and click **Read once**. **Follow** checks each new line. You’ll need your own Anthropic, Gemini or OpenAI key to read game images.
+3. For green words as you speak, add an ElevenLabs key under **Settings → API keys**. In **Voices & mic**, set **Check my speech** to **ElevenLabs** and turn on **Show words as I speak**. Click **Speak** and try the line. You can also type an answer for free.
+
+Studio shows the game alongside the dialogue and speaking test. You keep playing in the original window. The teaser’s music, headlines and transitions are part of the video edit.
 
 ## Keep the game in view
 
@@ -38,11 +48,13 @@ Can you read the map before the boat leaves? Watch Studio follow four English li
 
 In **Settings → Live dialogue**, turn on **Prepare the next line early**. Studio can learn a conversation as you replay it or look up the next line in a local scene list. You need an online translator to prepare translations. Turn on automatic playback to prepare the voice too. A wrong guess can still cost you a request. The feature starts off.
 
-**Game coverage** · I tested this with German Platinum and an existing local dialogue export. Studio also recognizes Black, White and their sequels from game files. For those games you still need a source for the current bubble. For first-time predictions, supply readable scenes too. [See what works with each game and how to connect it](docs/connecting.md#prepare-the-next-line).
+The seven games in **Game window** work from visible dialogue. Predicting the next line is a separate option for **Live dialogue** files. [See what each connection supports](docs/connecting.md#prepare-the-next-line).
 
 ## Try it in a minute
 
-You need a Mac running macOS 14 or later and Swift 5.10 or later. Apple’s Command Line Tools include Swift. If you need them, run `xcode-select --install` in Terminal and finish the installer first.
+On macOS 14 or later, [download the app](https://github.com/KaluJo/sinnoh-reader/releases/tag/v1.4.0), unzip it and move **Sinnoh Studio** to Applications. The same download supports Apple silicon and Intel Macs. Apple hasn’t notarized this build (i.e., checked it for distribution, e.g., before you open a downloaded app). If macOS blocks it, you can build from source.
+
+To build from source, use Swift 5.10 or later. Apple’s Command Line Tools include Swift. If you need them, run `xcode-select --install` in Terminal and finish the installer first.
 
 ```sh
 git clone https://github.com/KaluJo/sinnoh-reader.git
@@ -63,11 +75,15 @@ Start with **Trail story**. The fox, the missing sandwich and all six lines are 
 - **Paste a line.** Choose **Your own line** and enter the original and a translation. To have Studio translate for you, choose a service under **Settings → Services**. Add names to skip when scoring, separated by commas.
 - **Read one bubble on screen.** Click **Read screen area…** and drag over the dialogue in an emulator. Review the image before sending it to OpenAI or Google Gemini. Correct the text if needed.
 - **Follow a conversation.** Under **Live dialogue**, select a dialogue file and click **Follow**. A compatible FullDex build can supply the current Platinum bubble. Other games can use the included Python helper. Try the four-line ferry scene with `python3 examples/feed.py --demo`. [Connect a game or build your own integration](docs/connecting.md)
-- **Practice out loud.** Choose a speech recognition service, click **Speak** and read the line. Click **Send** to check it. A 90% match passes by default. The score compares words or characters with a transcript, so it can miss differences in pronunciation or alternate spellings.
+- **Practice out loud.** Choose a speech recognition service, click **Speak**, read the line, then click **Finish**. To see words turn green as you speak, choose ElevenLabs and enable live feedback under **Settings → Services**. A 90% match passes by default. The score compares words or characters with a transcript, so it can miss differences in pronunciation or alternate spellings.
+
+Choose **Settings → Practice** to pick the language you want to speak, set the playback order and change how often Studio prompts you. For example, listen to Japanese, hear the English meaning, then hear Japanese again more slowly. Each language has its own speed and volume. **Compare** plays the example and then your recording. Try just the words you missed. Studio remembers the words you got right in earlier takes on that line.
+
+**Play scenes** opens local recordings with timed dialogue and voices. Use **Voices** to change the playback order, adjust the game volume or turn speaking pauses off. During live play, checkpoints pause the reader while you practice. They skip battles. The emulator has its own pause and sound controls.
 
 Play view can match phrases from translations your game supplies or from a translation service. Your service can return the translation, English meaning and matching phrases together. Longer replies can cost more. Turn matching off in **Settings → Services**. You can also skip battle dialogue and set how long a bubble must stay visible in **Settings → Live dialogue**.
 
-Studio runs separately from your game. This download includes Studio, two original practice scenes and tools for reading dialogue you provide. It contains no games, game scripts, recordings, emulators or service accounts. Use only material you have permission to use and share.
+Studio runs separately from your game. This download includes Studio, two original practice scenes and tools for reading dialogue you provide. You supply the game and the app that runs it. The download contains no game scripts, recordings or service accounts. Use only material you have permission to use and share.
 
 This independent project has no affiliation with Nintendo, Game Freak or The Pokémon Company. Game titles identify compatible software. Their owners retain their trademarks and rights to the games. The [MIT license](LICENSE) covers Studio’s own code and documentation. It grants no rights to third-party games, voices or music. [What you can share](CONTRIBUTING.md)
 
@@ -82,15 +98,19 @@ Arabic, Brazilian Portuguese, Chinese (Simplified or Traditional), Danish, Dutch
 - **Translation** supports Anthropic, Google Gemini and OpenAI.
 - **Read aloud** supports Mac voices, Azure Speech, ElevenLabs and OpenAI.
 - **Speech recognition** supports Azure Speech, Deepgram, ElevenLabs and OpenAI.
-- **Screen reading** supports Google Gemini and OpenAI.
+- **Game window** reads images with Anthropic, Gemini or OpenAI. **Read screen area…** supports Gemini and OpenAI.
 
 ## Privacy and costs
 
 Studio starts with manual translation, Mac voices and typed practice. You decide when to follow a file or send a screen selection. Hosted services charge your own account according to your plan. Studio starts with a limit of 30 service requests per window session. Change it under **Settings → Live dialogue**. A request can cost different amounts depending on the service and the length of the line.
 
+**Game window** keeps the full preview on your Mac. **Read once** sends the marked area to the provider you chose. **Follow** keeps sending changed selections until you stop it or reach the request limit. Stop it before switching content in that window.
+
 The optional clipboard helper asks before sharing each copy. Press Return to skip it. Studio looks for common passwords and service keys in text, but it can miss them. Review each selection before sending, especially images and audio. [Report a privacy issue privately](SECURITY.md).
 
-Saved lines stay in your Mac’s preferences. Recent live lines and voice playback are kept in memory while the window is open. Studio deletes its temporary microphone file after reading or canceling it. Your speech service receives audio on **Send** or after 55 seconds of recording. Click **Cancel** before then to discard the take. [Details on the data each service receives](docs/providers.md#what-leaves-your-mac)
+Saved lines stay in your Mac’s preferences. Recent live lines and voice playback are kept in memory while the window is open. Studio keeps your last take in memory for comparison until you reset it, change lines or close the window. In regular mode, your speech service receives audio when you click **Finish** or after 55 seconds. Click **Cancel** before then to discard the take.
+
+With live feedback on, ElevenLabs receives microphone audio as soon as you start speaking practice. **Cancel** stops sending audio. It cannot recall audio already sent. The early words can change while you speak. Studio confirms the score when ElevenLabs finishes listening. [Details on the data each service receives](docs/providers.md#what-leaves-your-mac)
 
 ## Build on it
 
@@ -101,7 +121,7 @@ To run all the checks, install Python 3.8 or later alongside Apple’s developer
 ./build.command --build-only
 ```
 
-The checks cover clipboard consent, the files selected for release, game identification, dialogue prediction, canceled requests, all 156 practice lines, live dialogue, saved settings, scoring, screen selection limits and all six service integrations with simulated replies. They run without a game, microphone or service key.
+The checks cover all seven game presets, selected areas, live speaking practice, audio timing, clipboard consent, the files selected for release, game identification, dialogue prediction, canceled requests, all 156 practice lines, live dialogue, saved settings, scoring, screen selection limits and all six service integrations with simulated replies. They run without a game, microphone or service key.
 
 To add a language, start with [StudioLanguages.swift](Sources/Studio/StudioLanguages.swift). Supply its translations for the six story turns, language code, speech locale (i.e., the language and region used for audio, e.g., `ko-KR`) and default voice. For a new service, see [StudioProviders.swift](Sources/Studio/StudioProviders.swift) and [the offline service checks](Tests/ProviderChecks.swift). For a new game, you can start with [the dialogue writer](examples/feed.py) without changing the Mac app.
 

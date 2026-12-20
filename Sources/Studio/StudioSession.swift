@@ -150,7 +150,49 @@ struct StudioLine: Identifiable, Equatable, Codable {
     private var captureTask: Task<Void, Never>?
     @Published var settingsTab = 0
 
-    private let audio = StudioAudio()
+    private let audio: StudioAudioDevice
+    var audioLabel: String? { audio.inputLabel }
+    private var realtime: StudioRealtime?
+    private var attempt = UUID()
+    private var autoFinish: Task<Void, Never>?
+    private var previousMatch: StudioMatch?
+    private var lastTake: Data?
+    private var pendingTake: Data?
+    private var beforeAttempt = ""
+    private var eligibleLines = 0
+    private var lastCounted: String?
+    @Published private(set) var checkpoint = false
+    @Published private(set) var playingTake = false
+    @Published private(set) var playingPrompt = false
+    @Published private(set) var micLevel: Double = 0
+    @Published private(set) var stage: Int = 0
+    private(set) var spokenText: String?
+    var systemWordRange: Range<Int>? { audio.playbackRange }
+    private(set) var speakingStarts: [Double]?
+    var playbackSeconds: Double? { audio.playbackPosition }
+    @Published private(set) var game: StudioGame?
+    @Published private(set) var scene: StudioScene?
+    @Published var repeatLine = false
+    var hasTake: Bool { lastTake != nil }
+    var practiceLanguage: String {
+        guard let line = current else { return preferences.target }
+        let original = game?.original ?? preferences.practiceOriginal ?? (scene != nil && line.target == "en")
+        return original ? line.source : line.target
+    }
+    var practiceText: String { current?.text(for: practiceLanguage) ?? "" }
+    var passed: Bool {
+        guard let match, !listening, !transcribing else { return false }
+        return !match.canScore || match.percent >= preferences.threshold
+    }
+    var order: [String] {
+        guard let line = current else { return [] }
+        let mode = preferences.playbackOrder ?? (game != nil ? .originalFirst : (scene == nil ? .practice : .original))
+        return mode.sequence(line.source, line.target).filter { !line.text(for: $0).isEmpty }
+    }
+    var voiceProgress: Double? {
+        guard let at = audio.playbackPosition, let total = audio.playbackDuration, total > 0 else { return nil }
+        return min(1, max(0, at/total))
+    }
     private var translationTask: Task<Void, Never>?
     private var soundTask: Task<Void, Never>?
     private var micTask: Task<Void, Never>?
@@ -172,7 +214,7 @@ struct StudioLine: Identifiable, Equatable, Codable {
             return result
         }
     }
-    private let audioCache = NSCache<NSString, NSData>()
+    private let audioCache = NSCache<NSString, StudioProviders.Spoken>()
     private struct CacheKey: Hashable {
         let text: String
         let source: String
@@ -185,7 +227,9 @@ struct StudioLine: Identifiable, Equatable, Codable {
     }
 
     init(defaults: UserDefaults = .standard, initial: StudioPreferences = StudioPreferences(),
+         audio: StudioAudioDevice? = nil,
          credential: @escaping (StudioService) throws -> String = StudioKeys.read) {
+        self.audio = audio ?? StudioAudio()
         self.readCredential = credential
         self.defaults = defaults
         gameURL = defaults.string(forKey: "studio.selectedGame").map { URL(fileURLWithPath: $0) }
@@ -220,6 +264,8 @@ struct StudioLine: Identifiable, Equatable, Codable {
     }
 
     func changePage(_ next: StudioPage) {
+        if game != nil { closeGame() }
+        if scene != nil { closeScene() }
         guard page != next else { return }
         pause()
         page = next
@@ -250,18 +296,96 @@ struct StudioLine: Identifiable, Equatable, Codable {
         showPreferences = true
     }
 
+    private var returnLine: StudioLine?
+
+    func openGame(sample: (() async throws -> CGImage)? = nil) {
+        guard game == nil else { return }
+        if scene != nil { closeScene() }
+        pause()
+        returnLine = current
+        display(nil)
+        setPlayView(false)
+        game = StudioGame(session: self, sample: sample)
+    }
+
+    func closeGame() {
+        guard game != nil else { return }
+        game?.close()
+        game = nil
+        display(returnLine)
+        returnLine = nil
+    }
+
+    func readGame(_ png: Data, from: String, to: String, using provider: StudioService) async throws -> StudioBubble? {
+        let key = try credentialForCall(provider)
+        return try await StudioBubble.read(png, from: from, to: to, provider: provider, key: key,
+                                           model: preferences.model("translate", provider))
+    }
+
+    func showGameLine(_ line: StudioLine?, aloud: Bool = false, prompt: Bool = false) {
+        display(line)
+        guard line != nil else { return }
+        if aloud { playOrder(prompt: prompt) }
+        else if prompt { promptPractice() }
+    }
+
+    func openScene(folder: URL = StudioClip.library, muted: Bool = false) {
+        do {
+            let next = try StudioScene(session: self, folder: folder, muted: muted)
+            pause()
+            if scene == nil { returnLine = current }
+            scene?.close()
+            scene = next
+            setPlayView(false)
+            next.choose(0)
+        } catch { errorMessage = error.localizedDescription }
+    }
+
+    func closeScene() {
+        scene?.close()
+        scene = nil
+        display(returnLine)
+        returnLine = nil
+    }
+
+    func showSceneLine(_ line: StudioLine?) { display(line) }
+
+    func setSceneOptions(order: StudioOrder? = nil, original: Bool? = nil, volume: Double? = nil,
+                         language: String? = nil, speed: Double? = nil, voiceLevel: Double? = nil) {
+        guard scene != nil, !listening, !transcribing else { return }
+        var next = preferences
+        if let order { next.playbackOrder = order }
+        if let original { next.practiceOriginal = original; resetAnswer() }
+        if let volume { next.gameVolume = volume }
+        if let language {
+            if let speed { next.voices[language, default: StudioVoice()].speed = speed }
+            if let voiceLevel { next.voices[language, default: StudioVoice()].volume = voiceLevel }
+        }
+        guard next.validated else { return }
+        preferences = next
+        defaults.set(try? JSONEncoder().encode(next), forKey: preferenceKey)
+    }
+
     func apply(_ next: StudioPreferences) {
         guard next.validated else { return }
         pause()
         let pairChanged = next.source != preferences.source || next.target != preferences.target
+        if pairChanged && scene != nil { closeScene() }
         if pairChanged || next.translator != preferences.translator || next.prepareNext != preferences.prepareNext {
             predictor.clearHistory()
             preparedHits = 0
+        }
+        if pairChanged || next.practiceOriginal != preferences.practiceOriginal || next.checkpointInterval != preferences.checkpointInterval {
+            resetAnswer()
+            checkpoint = false
+            eligibleLines = 0
+            lastCounted = nil
         }
         preferences = next
         defaults.set(try? JSONEncoder().encode(next), forKey: preferenceKey)
         showPreferences = false
         if pairChanged {
+            if game != nil { closeGame() }
             manual = ""
             sessionLines = []
             switch page {
@@ -281,6 +405,10 @@ struct StudioLine: Identifiable, Equatable, Codable {
 
     private func display(_ line: StudioLine?) {
         stopWork()
+        checkpoint = false
+        repeatLine = false
+        lastTake = nil
+        previousMatch = nil
         current = line
         answer = ""
         match = nil
@@ -366,7 +494,7 @@ struct StudioLine: Identifiable, Equatable, Codable {
     private var forecast: Task<Translation, Error>?
     private var forecastKey: CacheKey?
     private var forecastMonitor: Task<Void, Never>?
-    private var futureVoice: (key: NSString, task: Task<Data, Error>)?
+    private var futureVoice: (key: NSString, task: Task<StudioProviders.Spoken, Error>)?
     private var previousLine: String?
     private var activeGame = ""
     @Published private(set) var gameURL: URL?
@@ -484,6 +612,8 @@ struct StudioLine: Identifiable, Equatable, Codable {
 
     func chooseFeed(_ url: URL) {
         pause()
+        lastCounted = nil
+        eligibleLines = 0
         predictor.reset()
         preparedHits = 0
         feedURL = url
@@ -493,14 +623,14 @@ struct StudioLine: Identifiable, Equatable, Codable {
         liveStatus = ""
     }
 
-    func follow() {
+    func follow(resuming: Bool = false) {
         guard page == .live, !following else { return }
-        display(nil)
+        if !resuming { display(nil) }
         stopWork()
         following = true
         errorMessage = ""
-        liveStatus = "Waiting for dialogue…"
-        lastEvent = nil
+        liveStatus = resuming ? "Following" : "Waiting for dialogue…"
+        if !resuming { lastEvent = nil }
         let selection = gameTask
         followTask = Task { [weak self] in
             if let self, self.preferences.prepareNext == true, self.preferences.translator.hosted {
@@ -518,7 +648,7 @@ struct StudioLine: Identifiable, Equatable, Codable {
                     self.gameStatus = "Learn from conversations you revisit"
                 }
             }
-            var candidate: StudioEvent?
+            var candidate: StudioEvent? = resuming ? self?.lastEvent : nil
             var since = ContinuousClock.now
             while !Task.isCancelled {
                 guard let self, self.following else { return }
@@ -667,16 +797,16 @@ struct StudioLine: Identifiable, Equatable, Codable {
             .map { "\($0.utf8.count):\($0)" }.joined() as NSString
     }
 
-    private func fetchVoice(_ text: String, _ language: StudioLanguage, _ config: StudioPreferences) async throws -> Data {
+    private func fetchVoice(_ text: String, _ language: StudioLanguage, _ config: StudioPreferences) async throws -> StudioProviders.Spoken {
         try Task.checkCancellation()
         try checkDialogue([text])
         let token = soundKey(text, language, config)
-        if let cached = audioCache.object(forKey: token) { return cached as Data }
+        if let cached = audioCache.object(forKey: token) { return cached }
         let credential = try credentialForCall(config.speech)
-        let bytes = try await StudioProviders.synthesize(text: text, locale: language.locale, provider: config.speech.rawValue,
+        let bytes = try await StudioProviders.timedSpeech(text: text, locale: language.locale, provider: config.speech.rawValue,
             key: credential, model: config.model("speak", config.speech), voice: config.voiceID(language.id), region: config.region)
         try Task.checkCancellation()
-        audioCache.setObject(bytes as NSData, forKey: token, cost: bytes.count)
+        audioCache.setObject(bytes, forKey: token, cost: bytes.audio.count + (bytes.starts?.count ?? 0) * 8)
         return bytes
     }
 
@@ -693,7 +823,19 @@ struct StudioLine: Identifiable, Equatable, Codable {
         current = line
         if automatic {
             remember(line)
-            if preferences.autoPlay { play() }
+            let frequency = preferences.checkpointInterval ?? 0
+            var due = false
+            if let row = lastEvent, !row.battle, !line.translation.isEmpty, frequency > 0,
+               row.id != lastCounted, line.original.contains(where: \.isLetter) {
+                lastCounted = row.id
+                eligibleLines += 1
+                if eligibleLines >= frequency { eligibleLines = 0; due = true }
+            }
+            if preferences.autoPlay {
+                if due { pause() }
+                playOrder(prompt: due)
+            }
+            else if due { promptPractice() }
         }
     }
 
@@ -715,12 +857,69 @@ struct StudioLine: Identifiable, Equatable, Codable {
         return key
     }
 
-    func play(original: Bool = false, slowly: Bool = false) {
-        guard let line = current else { return }
-        play(language: original ? line.source : line.target, slowly: slowly)
+    func promptPractice() {
+        guard current != nil else { return }
+        if following { pause() }
+        game?.stop()
+        scene?.pause()
+        checkpoint = true
+        practiceHidden = false
+        hidden = false
     }
 
-    func play(language id: String, phrase: String? = nil, slowly: Bool = false) {
+    func continuePlaying() {
+        stopAudio()
+        checkpoint = false
+        if let game { game.resumeAfterPractice() }
+        else if let scene { scene.resume() }
+        else if page == .live && !following { follow(resuming: true) }
+    }
+
+    func cueTurn() {
+        guard let scene, !playing, !listening, !transcribing,
+              let file = try? StudioClip.asset("Your turn.wav", in: scene.folder, limit: 1_000_000),
+              let bytes = try? Data(contentsOf: file) else { return }
+        do {
+            playing = true
+            playingPrompt = true
+            try audio.play(bytes, rate: 1, volume: preferences.voice(practiceLanguage).volume) { [weak self] in
+                self?.playingPrompt = false
+                self?.playing = false
+            }
+        } catch { stopAudio() }
+    }
+
+    func playOrder(prompt: Bool = false) {
+        guard !listening, !transcribing, let line = current, !order.isEmpty else { return }
+        let keys = order
+        func next(_ index: Int) {
+            guard current?.id == line.id else { return }
+            let repeated = index == 2 ? preferences.repeatSpeed : nil
+            play(language: keys[index], speedOverride: repeated, number: index + 1) { [weak self] in
+                guard let self, self.current?.id == line.id else { return }
+                if index + 1 == keys.count && !self.repeatLine {
+                    if prompt { self.promptPractice() }
+                    return
+                }
+                self.playing = true
+                self.soundTask = Task {
+                    try? await Task.sleep(for: .milliseconds(index + 1 == keys.count ? 650 : 220))
+                    guard !Task.isCancelled, self.current?.id == line.id else { return }
+                    next((index + 1) % keys.count)
+                }
+            }
+        }
+        next(0)
+    }
+
+    func play(original: Bool = false, slowly: Bool = false) {
+        guard let line = current else { return }
+        if !original && !slowly { playOrder() }
+        else { play(language: original ? line.source : practiceLanguage, slowly: slowly) }
+    }
+
+    func play(language id: String, phrase: String? = nil, slowly: Bool = false,
+              speedOverride: Double? = nil, number: Int = 0, after: (() -> Void)? = nil) {
         guard !listening, !transcribing, let line = current, line.languages.contains(id) else { return }
         let full = line.text(for: id)
         let text = (phrase ?? full).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -733,17 +932,23 @@ struct StudioLine: Identifiable, Equatable, Codable {
             errorMessage = error.localizedDescription
             return
         }
-        let config = preferences
+        var config = preferences
+        if config.speech == .elevenlabs, let assigned = game?.cast[line.speaker] {
+            config.voices[id, default: StudioVoice()].ids[StudioService.elevenlabs.rawValue] = assigned
+        }
         let language = StudioLanguage.named(id)
         speakingLanguage = id
+        spokenText = text
+        stage = number
         let voice = config.voiceID(language.id)
         let levels = config.voice(language.id)
-        let speed = max(0.5, levels.speed * (slowly ? 0.75 : 1))
+        let speed = speedOverride ?? max(0.5, levels.speed * (slowly ? 0.75 : 1))
         let service = config.speech
         let prepared = futureVoice?.key == soundKey(text, language, config) ? futureVoice?.task : nil
         if prepared != nil { futureVoice = nil }
         playing = true
         errorMessage = ""
+        let recording = phrase == nil ? scene?.voice(for: line.id, language: id) : nil
         soundTask = Task {
             guard !Task.isCancelled, current?.id == line.id else {
                 // This request already left futureVoice, but cancellation can
@@ -754,12 +959,17 @@ struct StudioLine: Identifiable, Equatable, Codable {
             let finished: () -> Void = { [weak self] in
                 self?.playing = false
                 self?.speakingLanguage = nil
+                self?.stage = 0
+                after?()
             }
             do {
-                if service == .system {
+                if scene != nil {
+                    guard let recording else { throw StudioIssue("The voice file for this line is missing. Check the scene folder.") }
+                    try audio.play(recording, rate: speed, volume: levels.volume, finished: finished)
+                } else if service == .system {
                     try audio.say(text, locale: language.locale, voice: voice, rate: speed, volume: levels.volume, finished: finished)
                 } else {
-                    let bytes: Data
+                    let bytes: StudioProviders.Spoken
                     if let prepared {
                         bytes = try await withTaskCancellationHandler {
                             try await prepared.value
@@ -768,13 +978,14 @@ struct StudioLine: Identifiable, Equatable, Codable {
                         bytes = try await fetchVoice(text, language, config)
                     }
                     try Task.checkCancellation()
-                    try audio.play(bytes, rate: speed, volume: levels.volume, finished: finished)
+                    speakingStarts = bytes.starts
+                    try audio.play(bytes.audio, rate: speed, volume: levels.volume, finished: finished)
                 }
             } catch {
                 guard !Task.isCancelled else { return }
                 playing = false
                 speakingLanguage = nil
-                if following { pause() }
+                if following || game?.active == true { pause() }
                 errorMessage = error.localizedDescription
             }
         }
@@ -784,32 +995,147 @@ struct StudioLine: Identifiable, Equatable, Codable {
         guard let line = current, !line.translation.isEmpty, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         guard text.count <= 4000 else { errorMessage = "Keep your answer under 4,000 characters."; return }
         if following { pause() }
+        game?.stop()
+        lastTake = nil
         answer = text
-        match = StudioMatch(target: line.translation, heard: text, ignoring: line.names)
+        match = StudioMatch(target: practiceText, heard: text, ignoring: line.names)
+        if practiceLanguage == line.source { hidden = false }
         practiceHidden = false
         errorMessage = ""
     }
 
     func resetAnswer() {
+        stopAudio()
+        previousMatch = nil
+        lastTake = nil
         match = nil
         answer = ""
         errorMessage = ""
     }
 
+    func playTake(compare: Bool = false) {
+        guard let take = lastTake, !listening, !transcribing, let id = current?.id else { return }
+        stopAudio()
+        let replay = { [weak self] in
+            guard let self, self.current?.id == id else { return }
+            self.playing = true
+            self.playingTake = true
+            do {
+                try self.audio.play(take, rate: 1, volume: 1) { [weak self] in
+                    self?.playing = false
+                    self?.playingTake = false
+                }
+            } catch {
+                self.stopAudio()
+                self.errorMessage = error.localizedDescription
+            }
+        }
+        if compare {
+            play(language: practiceLanguage) { [weak self] in
+                self?.playing = true
+                self?.soundTask = Task {
+                    try? await Task.sleep(for: .milliseconds(300))
+                    if !Task.isCancelled { replay() }
+                }
+            }
+        } else { replay() }
+    }
+
+    // Keep finished takes separate from the service's provisional guesses.
+    // Otherwise an incorrect partial can earn credit even after it is retracted.
+    private func recognize(_ raw: String, finished: Bool, token: UUID) {
+        guard attempt == token, let line = current else { return }
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if finished {
+            realtime?.cancel()
+            realtime = nil
+            autoFinish?.cancel()
+            transcribing = false
+            listening = false
+            micLevel = 0
+        }
+        guard !text.isEmpty, text.count <= 4000 else {
+            if !finished {
+                match = previousMatch
+                answer = ""
+                autoFinish?.cancel()
+                autoFinish = nil
+            } else {
+                pendingTake = nil
+                match = previousMatch
+                answer = beforeAttempt
+                errorMessage = text.isEmpty ? "I didn’t catch that. Check your input and try again." : "Try a shorter recording."
+            }
+            return
+        }
+        if finished { lastTake = pendingTake; pendingTake = nil }
+        answer = text
+        let result = StudioMatch(target: practiceText, heard: text, ignoring: line.names).accumulating(previousMatch)
+        match = result
+        if !finished && listening && result.canScore && result.percent >= preferences.threshold {
+            if autoFinish == nil {
+                autoFinish = Task { [weak self] in
+                    try? await Task.sleep(for: .milliseconds(700))
+                    guard !Task.isCancelled, let self, self.attempt == token, self.listening,
+                          (self.match?.percent ?? 0) >= self.preferences.threshold else { return }
+                    self.finishRecording()
+                }
+            }
+        } else { autoFinish?.cancel(); autoFinish = nil }
+    }
+
+    private func listenLive(line: StudioLine, token: UUID) throws {
+        let key = try credentialForCall(.elevenlabs)
+        let stream = StudioRealtime(key: key, locale: StudioLanguage.named(practiceLanguage).locale,
+            onText: { [weak self] text, final in
+                guard let self, self.current?.id == line.id, self.attempt == token else { return }
+                self.recognize(text, finished: final, token: token)
+            }, onError: { [weak self] message in
+                guard let self, self.attempt == token else { return }
+                self.stopAudio()
+                self.errorMessage = message + " You can turn off live feedback in Services."
+            })
+        realtime = stream
+        try audio.startRecording { [weak self] bytes in
+            guard let self, self.attempt == token else { return }
+            let peak = bytes.withUnsafeBytes { buffer in
+                buffer.bindMemory(to: Int16.self).reduce(0) { max($0, abs(Int($1))) }
+            }
+            self.micLevel = min(1, Double(peak)/12000)
+            self.realtime?.send(bytes)
+        }
+        audio.onInputFailure { [weak self] message in
+            guard let self, self.attempt == token else { return }
+            self.stopAudio()
+            self.errorMessage = message
+        }
+        stream.start()
+    }
+
     func beginRecording() {
-        guard let line = current, !line.translation.isEmpty, preferences.recognition.hosted else { return }
+        guard let line = current, !line.translation.isEmpty, preferences.recognition.hosted,
+              !listening, !transcribing else { return }
         pause()
-        resetAnswer()
+        scene?.pause()
+        let token = UUID()
+        attempt = token
+        previousMatch = match
+        beforeAttempt = answer
+        answer = ""
+        errorMessage = ""
+        if practiceLanguage == line.source { hidden = false } else { practiceHidden = false }
         transcribing = true
         micTask = Task {
             guard !Task.isCancelled, current?.id == line.id else { return }
             do {
                 guard requestCount < preferences.requestLimit else { throw StudioIssue("Raise the request limit in Settings before recording.") }
                 _ = try credential(preferences.recognition)
-                let permitted = await AVCaptureDevice.requestAccess(for: .audio)
-                guard !Task.isCancelled else { return }
+                let permitted = await audio.requestInput()
+                guard !Task.isCancelled, attempt == token else { return }
                 guard permitted else { throw StudioIssue("Allow microphone access in System Settings → Privacy & Security → Microphone.") }
-                try audio.startRecording()
+                if preferences.wordFeedback { try listenLive(line: line, token: token) }
+                else { try audio.startRecording() }
+                guard attempt == token else { return }
                 transcribing = false
                 listening = true
                 try await Task.sleep(for: .seconds(55))
@@ -825,36 +1151,58 @@ struct StudioLine: Identifiable, Equatable, Codable {
     func finishRecording() {
         guard let line = current, listening else { return }
         micTask?.cancel()
+        autoFinish?.cancel()
+        autoFinish = nil
+        let token = attempt
+        let wav: Data
+        do { wav = try audio.recording() }
+        catch { stopAudio(); errorMessage = error.localizedDescription; return }
+        guard attempt == token && listening else { return }
+        pendingTake = wav
         listening = false
+        micLevel = 0
         transcribing = true
+        if let realtime { realtime.finish(); return }
         let service = preferences.recognition
         micTask = Task {
             guard !Task.isCancelled, current?.id == line.id else { return }
-            defer { if !Task.isCancelled { transcribing = false } }
             do {
-                let wav = try audio.recording()
                 let credential = try credentialForCall(service)
                 let transcript = try await StudioProviders.transcribe(wav: wav,
-                    locale: StudioLanguage.named(line.target).locale, provider: service.rawValue,
+                    locale: StudioLanguage.named(practiceLanguage).locale, provider: service.rawValue,
                     key: credential, model: preferences.model("listen", service), region: preferences.region,
-                    targetHasDigits: line.translation.unicodeScalars.contains { $0.properties.generalCategory == .decimalNumber })
+                    targetHasDigits: practiceText.unicodeScalars.contains { $0.properties.generalCategory == .decimalNumber })
                 guard !Task.isCancelled, current?.id == line.id else { return }
-                guard !transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                    throw StudioIssue("I didn’t catch that. Check the input level and try again.")
-                }
-                check(transcript)
+                recognize(transcript, finished: true, token: token)
             } catch {
                 guard !Task.isCancelled else { return }
+                stopAudio()
                 errorMessage = error.localizedDescription
             }
         }
     }
 
     func stopAudio() {
+        attempt = UUID()
         soundTask?.cancel()
         micTask?.cancel()
+        autoFinish?.cancel()
+        autoFinish = nil
+        realtime?.cancel()
+        realtime = nil
+        if listening || transcribing {
+            match = previousMatch
+            answer = beforeAttempt
+        }
+        micLevel = 0
         audio.stop()
+        pendingTake = nil
+        speakingStarts = nil
+        spokenText = nil
         playing = false
+        playingTake = false
+        playingPrompt = false
+        stage = 0
         speakingLanguage = nil
         listening = false
         transcribing = false
@@ -868,6 +1216,8 @@ struct StudioLine: Identifiable, Equatable, Codable {
     }
 
     func pause() {
+        game?.stop()
+        scene?.pause()
         gameTask?.cancel()
         gameTask = nil
         endForecast()

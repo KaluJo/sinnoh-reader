@@ -27,9 +27,11 @@ import time
 
 MAX_BYTES = 40_000_000
 WRITER = "sinnoh-studio-index-1"
-# FullDex v1.9.1 game IDs: https://github.com/mamesj/fulldex/blob/v1.9.1/README.md
+# The first three code characters identify the game across editions.
+# Main series IDs: https://github.com/mamesj/fulldex/blob/v1.9.1/README.md
 DS_GAMES = {"ADA": "Diamond", "APA": "Pearl", "CPU": "Platinum", "IPK": "HeartGold",
-            "IPG": "SoulSilver", "IRB": "Black", "IRA": "White", "IRE": "Black 2", "IRD": "White 2"}
+            "IPG": "SoulSilver", "IRB": "Black", "IRA": "White", "IRE": "Black 2", "IRD": "White 2",
+            "C2S": "Explorers of Sky"}
 GBA_GAMES = {"AXV": "Ruby", "AXP": "Sapphire", "BPE": "Emerald", "BPR": "FireRed", "BPG": "LeafGreen"}
 GBC_GAMES = {"AAU": "Gold", "AAX": "Silver", "BYT": "Crystal"}
 GB_TITLES = {"POKEMON RED": "Red", "POKEMON BLUE": "Blue", "POKEMON GREEN": "Green",
@@ -375,7 +377,7 @@ def clean_scenes(groups):
 
 
 def revision(paths, language):
-    fields = [WRITER, "message-pages-v2", language]
+    fields = [WRITER, "message-pages-v3", language]
     for item in paths:
         info = regular(item)
         fields.append([item.name, info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns])

@@ -1,12 +1,38 @@
 import AVFoundation
 import Foundation
 
+@MainActor protocol StudioAudioDevice: AnyObject {
+    var inputLabel: String? { get }
+    var playbackPosition: Double? { get }
+    var playbackDuration: Double? { get }
+    var playbackRange: Range<Int>? { get }
+    func say(_ text: String, locale: String, voice: String, rate: Double, volume: Double, finished: @escaping () -> Void) throws
+    func play(_ data: Data, rate: Double, volume: Double, finished: @escaping () -> Void) throws
+    func requestInput() async -> Bool
+    func startRecording() throws
+    func startRecording(onPCM: @escaping (Data) -> Void) throws
+    func onInputFailure(_ handler: @escaping (String) -> Void)
+    func recording() throws -> Data
+    func stop()
+}
+
+extension StudioAudioDevice {
+    var inputLabel: String? { nil }
+    var playbackRange: Range<Int>? { nil }
+    func onInputFailure(_ handler: @escaping (String) -> Void) {}
+}
+
 @MainActor
-final class StudioAudio: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
+final class StudioAudio: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate, StudioAudioDevice {
+    func requestInput() async -> Bool { await AVCaptureDevice.requestAccess(for: .audio) }
     private let speaker = AVSpeechSynthesizer()
     private var utterance: AVSpeechUtterance?
     private var player: AVAudioPlayer?
+    var playbackPosition: Double? { player?.currentTime }
+    var playbackDuration: Double? { player?.duration }
+    private(set) var playbackRange: Range<Int>?
     private var recorder: AVAudioRecorder?
+    private var input: StudioAudioInput?
     private var completion: (() -> Void)?
 
     override init() {
@@ -56,11 +82,29 @@ final class StudioAudio: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDel
         completion = finished
     }
 
+    // AVSpeech reports UTF-16 offsets. The reader indexes Swift characters.
+    static func characterRange(_ range: NSRange, in text: String) -> Range<Int>? {
+        guard let span = Range(range, in: text), !span.isEmpty else { return nil }
+        let start = text.distance(from: text.startIndex, to: span.lowerBound)
+        let end = text.distance(from: text.startIndex, to: span.upperBound)
+        return start..<end
+    }
+
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, willSpeakRangeOfSpeechString range: NSRange,
+                                       utterance speech: AVSpeechUtterance) {
+        let id = ObjectIdentifier(speech)
+        Task { @MainActor [weak self] in
+            guard let self, let current = self.utterance, ObjectIdentifier(current) == id else { return }
+            self.playbackRange = Self.characterRange(range, in: current.speechString)
+        }
+    }
+
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish speech: AVSpeechUtterance) {
         let id = ObjectIdentifier(speech)
         Task { @MainActor [weak self] in
             guard let self, let current = self.utterance, ObjectIdentifier(current) == id else { return }
             self.utterance = nil
+            self.playbackRange = nil
             self.finish()
         }
     }
@@ -76,6 +120,15 @@ final class StudioAudio: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDel
         let callback = completion
         completion = nil
         callback?()
+    }
+
+    func startRecording(onPCM: @escaping (Data) -> Void) throws {
+        stop()
+        input = try StudioAudioInput.start(onPCM: onPCM)
+    }
+
+    func onInputFailure(_ handler: @escaping (String) -> Void) {
+        input?.onFailure = handler
     }
 
     func startRecording() throws {
@@ -100,6 +153,10 @@ final class StudioAudio: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDel
     }
 
     func recording() throws -> Data {
+        if let input {
+            defer { if self.input === input { self.input = nil } }
+            return try input.recording()
+        }
         guard let mic = recorder else { throw StudioIssue("Start recording first.") }
         mic.stop()
         recorder = nil
@@ -110,8 +167,11 @@ final class StudioAudio: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDel
     }
 
     func stop() {
+        input?.cancel()
+        input = nil
         completion = nil
         utterance = nil
+        playbackRange = nil
         speaker.stopSpeaking(at: .immediate)
         player?.stop()
         player = nil

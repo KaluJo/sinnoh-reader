@@ -158,7 +158,10 @@ private final class ProviderStub: URLProtocol {
                 case "eleven_v3": precondition(fields?["language_code"] as? String == "th")
                 default: preconditionFailure("Wrong ElevenLabs model")
                 }
-                respond(mp3, type: "audio/mpeg")
+                precondition(url.path.hasSuffix("/with-timestamps"))
+                let chars = (fields!["text"] as! String).map(String.init)
+                send(["audio_base64": mp3.base64EncodedString(),
+                      "alignment": ["characters": chars, "character_start_times_seconds": chars.indices.map { Double($0) * 0.1 }]])
             }
         case "switzerlandnorth.tts.speech.microsoft.com":
             precondition(header("Ocp-Apim-Subscription-Key") == demoKey)
@@ -236,6 +239,9 @@ private final class ProviderStub: URLProtocol {
             let openAI = try await play("openai")
             let phrase = try await play("openai", locale: "ja-JP", text: "見える")
             precondition(phrase == wav)
+            precondition(StudioProviders.characterTimes(text: "é!", letters: ["e", "\u{301}", "!"], starts: [0, 0.03, 0.1]) == [0, 0.1])
+            precondition(StudioProviders.characterTimes(text: "hi", letters: ["h", "i"], starts: [0.5, 0.2]) == nil)
+            precondition(StudioProviders.characterTimes(text: "hi", letters: ["a", "b"], starts: [0, 0.2]) == nil)
             let eleven = try await play("elevenlabs")
             let multilingual = try await play("elevenlabs", model: "eleven_multilingual_v2")
             let thai = try await play("elevenlabs", locale: "th-TH", text: "สวัสดี")

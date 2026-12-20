@@ -21,7 +21,9 @@ struct StudioView: View {
 
     var body: some View {
         Group {
-            if session.playView { StudioPlayView(session: session) }
+            if let game = session.game { StudioGameView(session: session, game: game) }
+            else if let scene = session.scene { StudioSceneView(session: session, scene: scene) }
+            else if session.playView { StudioPlayView(session: session) }
             else { workspace }
         }
         .sheet(isPresented: $session.showPreferences) { StudioSettings(session: session).buttonStyle(.automatic) }
@@ -48,7 +50,7 @@ struct StudioView: View {
                         }
                         if let line = session.current {
                             lineView(line)
-                            if !line.translation.isEmpty { practice }
+                            if !line.translation.isEmpty { StudioPracticePanel(session: session, compact: false) }
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(26)
                 }
@@ -73,6 +75,8 @@ struct StudioView: View {
             ForEach(StudioPage.allCases) { page in
                 sideButton(page.rawValue, page.symbol, page == session.page) { session.changePage(page) }
             }
+            sideButton("Game window", "gamecontroller.fill", false) { session.openGame() }
+            sideButton("Play scenes", "play.rectangle", false) { sceneLibrary() }
             Spacer()
             if session.preferences.translator.hosted || session.preferences.speech.hosted || session.preferences.recognition.hosted {
                 Text("\(session.requestCount) / \(session.preferences.requestLimit) requests").font(.caption)
@@ -324,7 +328,9 @@ struct StudioView: View {
                 if session.practiceHidden {
                     Button("Reveal practice line") { session.practiceHidden = false }
                 } else {
-                    Text(attributed(line)).font(.system(size: session.preferences.voice(line.target).size, weight: .semibold))
+                    TimelineView(.periodic(from: .now, by: session.playing ? 0.06 : 3600)) { _ in
+                        Text(session.reading(AttributedString(line.translation), language: line.target, dark: false))
+                    }.font(.system(size: session.preferences.voice(line.target).size, weight: .semibold))
                         .lineSpacing(4).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                 }
                 HStack(spacing: 8) {
@@ -345,7 +351,9 @@ struct StudioView: View {
                 if session.hidden && !line.translation.isEmpty {
                     Button("Show \(StudioLanguage.named(line.source).name)") { session.hidden = false }
                 } else {
-                    Text(line.original).font(.system(size: max(16, session.preferences.voice(line.source).size * 0.62)))
+                    TimelineView(.periodic(from: .now, by: session.playing ? 0.06 : 3600)) { _ in
+                        Text(session.reading(AttributedString(line.original), language: line.source, dark: false))
+                    }.font(.system(size: max(16, session.preferences.voice(line.source).size * 0.62)))
                         .foregroundStyle(Color.quiet).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                     Spacer()
                     Button { session.play(original: true) } label: {
@@ -364,58 +372,15 @@ struct StudioView: View {
             .overlay(RoundedRectangle(cornerRadius: 13).stroke(Color.ink.opacity(0.10)))
     }
 
-    private func attributed(_ line: StudioLine) -> AttributedString {
-        guard let match = session.match else { return AttributedString(line.translation) }
-        var result = AttributedString()
-        for part in match.pieces {
-            var word = AttributedString(part.text)
-            if let correct = part.matched {
-                word.foregroundColor = correct ? Color.trail : Color(red: 0.72, green: 0.18, blue: 0.13)
-                if !correct { word.underlineStyle = .single }
-            }
-            result.append(word)
-        }
-        return result
-    }
-
-    private var practice: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("Your turn").font(.system(size: 16, weight: .bold))
-                Spacer()
-                if let match = session.match {
-                    let pass = match.percent >= session.preferences.threshold
-                    Text(match.canScore ? "\(match.percent)% matched · " + (pass ? "Passed" : "Try again") : "Names are optional")
-                        .font(.system(size: 13, weight: .semibold)).foregroundStyle(pass ? Color.trail : Color.quiet)
-                    Button("Reset") { session.resetAnswer() }.buttonStyle(.plain)
-                }
-            }
-            HStack(spacing: 8) {
-                entry("Type the line from memory", text: $session.answer)
-                    .focused($writing).onSubmit { session.check(session.answer) }
-                    .onChange(of: writing) { _, focused in if focused && session.following { session.pause() } }
-                    .disabled(session.listening || session.transcribing)
-                Button("Check") { session.check(session.answer) }
-                    .disabled(session.answer.isEmpty || session.listening || session.transcribing)
-                if session.preferences.recognition.hosted {
-                    Button {
-                        if session.listening { session.finishRecording() }
-                        else if session.transcribing { session.stopAudio() }
-                        else { session.beginRecording() }
-                    } label: {
-                        Label(session.listening ? "Send" : (session.transcribing ? "Cancel" : "Speak"),
-                              systemImage: session.listening ? "stop.fill" : "mic.fill")
-                    }.buttonStyle(TrailButton(primary: true))
-                    if session.listening { Button("Cancel") { session.stopAudio() } }
-                } else {
-                    Button { session.openSettings(tab: 1) } label: { Label("Set up mic", systemImage: "mic") }
-                }
-            }
-            if session.preferences.recognition.hosted {
-                Text(session.listening ? "Recording · Sends to \(session.preferences.recognition.title) when you click Send or after 55 seconds." :
-                     session.transcribing ? "Checking…" : "Recordings go to \(session.preferences.recognition.title) for transcription.")
-                    .font(.caption).foregroundStyle(Color.quiet)
-            }
+    private func sceneLibrary() {
+        if FileManager.default.fileExists(atPath: StudioClip.library.appendingPathComponent("Scenes.json").path) {
+            session.openScene()
+        } else {
+            let picker = NSOpenPanel()
+            picker.canChooseDirectories = true
+            picker.canChooseFiles = false
+            picker.message = "Choose the local folder containing Scenes.json and your recordings."
+            if picker.runModal() == .OK, let folder = picker.url { session.openScene(folder: folder) }
         }
     }
 }

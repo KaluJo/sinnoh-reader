@@ -188,8 +188,41 @@ enum StudioProviders {
         return try nonempty(result, message: "The service returned no translation. Try a different line.")
     }
 
+    final class Spoken {
+        let audio: Data
+        let starts: [Double]?
+        init(_ audio: Data, starts: [Double]? = nil) { self.audio = audio; self.starts = starts }
+    }
+
     static func synthesize(text: String, locale: String, provider: String,
                            key: String, model: String, voice: String, region: String) async throws -> Data {
+        try await timedSpeech(text: text, locale: locale, provider: provider, key: key, model: model,
+                              voice: voice, region: region).audio
+    }
+
+    // Map character times to Swift graphemes, including composed accents.
+    static func characterTimes(text: String, letters: [String], starts: [Double]) -> [Double]? {
+        guard !letters.isEmpty, starts.count == letters.count, letters.joined() == text,
+              starts.allSatisfy({ $0.isFinite && $0 >= 0 && $0 <= 3600 }),
+              zip(starts, starts.dropFirst()).allSatisfy({ $0 <= $1 }) else { return nil }
+        var result = [Double]()
+        var it = text.makeIterator()
+        var pending = ""
+        for (i, letter) in letters.enumerated() {
+            guard !letter.isEmpty else { return nil }
+            if pending.isEmpty { result.append(starts[i]) }
+            pending += letter
+            guard pending.count == 1 else { return nil }
+            if i == letters.count-1 || (pending + letters[i+1]).count > 1 {
+                guard let grapheme = it.next(), String(grapheme) == pending else { return nil }
+                pending = ""
+            }
+        }
+        return result.count == text.count ? result : nil
+    }
+
+    static func timedSpeech(text: String, locale: String, provider: String,
+                           key: String, model: String, voice: String, region: String) async throws -> Spoken {
         let dialogue = try nonempty(text, message: "Choose a line to play.")
         let language = try speechLanguage(locale)
         switch provider {
@@ -204,16 +237,24 @@ enum StudioProviders {
             <speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="\(xml(locale))"><voice name="\(xml(name))">\(xml(dialogue))</voice></speak>
             """
             request.httpBody = Data(ssml.utf8)
-            return try await send(request, audio: true)
+            return Spoken(try await send(request, audio: true))
         case "elevenlabs":
             let id = try identifier(voice, default: "JBFqnCBsd6RMkjVDRZzb")
             // Eleven Flash v2.5's language list excludes Thai.
             let selected = try identifier(model, default: language == "th" ? "eleven_v3" : "eleven_flash_v2_5")
-            var request = try post("https://api.elevenlabs.io/v1/text-to-speech/\(id)?output_format=mp3_44100_128", provider, key)
+            let request = try post("https://api.elevenlabs.io/v1/text-to-speech/\(id)/with-timestamps?output_format=mp3_44100_128", provider, key)
             var body: Object = ["model_id": selected, "text": dialogue]
             if selected != "eleven_multilingual_v2" { body["language_code"] = language }
-            request.httpBody = try JSONSerialization.data(withJSONObject: body)
-            return try await send(request, audio: true)
+            let reply = try await json(request, body)
+            guard let encoded = reply["audio_base64"] as? String, let data = Data(base64Encoded: encoded),
+                  data.count >= 4, data.starts(with: Data("ID3".utf8)) ||
+                    (data[0] == 0xff && data[1] & 0xe0 == 0xe0) else { throw invalidReply }
+            var starts: [Double]?
+            if let info = reply["alignment"] as? Object, let characters = info["characters"] as? [String],
+               let times = info["character_start_times_seconds"] as? [Double] {
+                starts = characterTimes(text: dialogue, letters: characters, starts: times)
+            }
+            return Spoken(data, starts: starts)
         case "openai":
             let request = try post("https://api.openai.com/v1/chat/completions", provider, key)
             let reply = try await json(request, [
@@ -235,7 +276,7 @@ enum StudioProviders {
             guard let spoken = audio["transcript"] as? String, sameWords(spoken, dialogue) else {
                 throw Failure("The voice changed the wording. Try a Mac voice or another service for this line.")
             }
-            return wav
+            return Spoken(wav)
         default:
             throw unsupported
         }
